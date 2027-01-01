@@ -4,12 +4,14 @@
 
 Use [the ordered task queue](doc/tasks/README.md) as the single record of progress across threads. “Implement the next task” means one unchecked assignment, its tests and its queue evidence. A planning, status or review request does not start implementation.
 
-1. Read the queue on the latest default branch, or on the shared working branch the user names. Verify that the checkout includes the completed prerequisites. Preserve unrelated work. If every entry is checked, report completion and stop.
-2. Select the **first unchecked** ID in order. Read its linked prompt, shared contract, relevant fixtures and current tests. Announce the ID and expected result. Check branches and open pull requests for that ID, including work begun in another thread. Resume matching work when appropriate. If a finished change awaits integration, link it and stop. Never duplicate it or skip ahead.
+The ordinary prompt follows the whole queue in file order. **“Implement the next GPU task”** limits selection to the [GPU optimizer section](doc/tasks/README.md#gpu-optimizer) after GLP-12. Read the [GPU contract and test requirements](doc/tasks/gpu/README.md) for those assignments. The two prompts share the same progress record. Do not start a GPU assignment if its prerequisite is missing.
+
+1. Read the queue on the latest default branch, or on the shared working branch the user names. Verify that the checkout includes the completed prerequisites. Preserve unrelated work. If every entry in the selected scope is checked, report completion and stop.
+2. Select the **first unchecked** ID in the selected scope. Read its linked prompt, shared contract, relevant fixtures and current tests. Announce the ID and expected result. Check branches and open pull requests for that ID, including work begun in another thread. Resume matching work when appropriate. If a finished change awaits integration, link it and stop. Never duplicate it or skip ahead.
 3. Implement only that prompt. Use the existing review workflow. A branch and pull request should identify the ID. Keep the change reviewable and avoid unrelated refactors. Do not merge or publish a release as part of the one-task prompt.
 4. Run the named focused tests and the [whole suite](doc/tasks/README.md#running-the-tests). Include any task-specific evidence. If a required input, approval, profile or test is missing, complete independent checks, explain the exact blocker, leave the entry unchecked and stop. Do not pass off skipped checks as coverage.
 5. On success recheck the branch and queue for concurrent progress. Check only that ID in the same change as the work and tests. Add an indented evidence line naming the tests, actual counts, outcome and any required report. Leave every previous completion intact. No second progress file or current-task pointer.
-6. Report the commit or branch, pull request if applicable, test outcomes, limitations and the next ID, then stop. State if the change is local or awaiting merge. Start another thread after integration or explicitly name the shared branch that already contains the change.
+6. Report the commit or branch, pull request if applicable, test outcomes, limitations and the next ID in the selected scope, then stop. State if the change is local or awaiting merge. Start another thread after integration or explicitly name the shared branch that already contains the change.
 
 ## Scope and evidence
 

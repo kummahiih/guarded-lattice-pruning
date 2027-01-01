@@ -4,6 +4,10 @@
 
 Run one assignment per thread with **“Implement the next task.”** The first unchecked entry in the ordered queue selects the work. This page explains the sequence. Completion is recorded only in the queue.
 
+## Optional GPU work after GLP-12
+
+Use **“Implement the next GPU task.”** for the [GPU sequence](README.md#gpu-optimizer). This selects one assignment without advancing the GLP entries. The [PyTorch plan](gpu/README.md) targets the dense optimizer work. Keep the CPU guard scans and the exact implementation available for comparison. Reuse reviewed profiles and the numerical contracts from GLP-19 through GLP-21 as they become available. A CPU test of tensor logic leaves CUDA performance unmeasured.
+
 ## Why this order
 
 The [archived MNIST replay](../results/reference-mvp/diagnostics/logs/mnist.log) found four improved lattice masks and no safe nested departure from static. Greedy as the challenger yielded 19 accepted changes, including one held-out regression. [Fixture E](fixtures.md#e--a-budget-where-the-lattice-beats-greedy) reverses the relative advantage at adjacent budgets. Compare both raw orders and each guarded path.
