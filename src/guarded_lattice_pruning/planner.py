@@ -8,9 +8,9 @@ from typing import NamedTuple
 from ._linalg import exact_matrices
 from .filtration import FlagUnavailable, exact_flag
 from .geometry import coordinates, validate_groups
-from .guards import segment_guard, two_pass_guard
+from .guards import _prefix_maxima, segment_guard, two_pass_guard
 from .reconstruction import refit
-from .sensitivity import loss_curve, static_order
+from .sensitivity import shared_static_order, sweep_losses
 
 
 _Fit = tuple[tuple[int, ...], tuple[tuple[Fraction, ...], ...], Fraction]
@@ -66,6 +66,10 @@ def plan(
     order. Set candidate=None to skip the flag, or guard="segment" to compare
     whole segments between common masks.
 
+    Static scores share one moment factorization. Each distinct order needs
+    one sweep, and only distinct requested budgets need coefficient refits.
+    The exact flag separately factors every nonempty subset of groups.
+
     >>> from guarded_lattice_pruning import plan
     >>> H = ((4, 0, 5), (0, 3, 0), (5, 0, 9))
     >>> result = plan(((1, 1, 1),), H, ((0,), (1,), (2,)), budgets=[2])
@@ -83,7 +87,7 @@ def plan(
     groups = validate_groups(groups, len(H))
     requested = _requested_budgets(budgets, len(groups))
 
-    baseline, _ = static_order(W, H, groups)
+    baseline, _ = shared_static_order(W, H, groups)
     proposal = None
     exposed = ()
     fallback_reason = None
@@ -93,19 +97,20 @@ def plan(
         except FlagUnavailable as error:
             fallback_reason = str(error)
 
-    static_losses = loss_curve(W, H, groups, baseline)
+    static_losses = sweep_losses(W, H, groups, baseline)
     candidate_losses = None
     order, losses = baseline, static_losses
-    if proposal is not None:
-        candidate_losses = loss_curve(W, H, groups, proposal)
+    if proposal == baseline:
+        candidate_losses = static_losses
+    elif proposal is not None:
+        candidate_losses = sweep_losses(W, H, groups, proposal)
         select = two_pass_guard if guard == "two_pass" else segment_guard
         order = select(baseline, proposal, static_losses, candidate_losses)
-        # Every selected mask is one of the two scored prefixes at that rank.
+        # Containment at equal ranks identifies the static mask, even after
+        # a different deletion sequence. Both guards check shared masks agree.
         losses = tuple(
-            static_losses[r]
-            if set(order[:r]) == set(baseline[:r])
-            else candidate_losses[r]
-            for r in range(len(groups) + 1)
+            static_losses[r] if end == r else candidate_losses[r]
+            for r, end in enumerate(_prefix_maxima(order, baseline))
         )
 
     fits = {
