@@ -2,6 +2,7 @@
 
 from .filtration import exact_flag
 from .guards import segment_guard, two_pass_guard
+from .planner import plan
 from .reconstruction import refit
 from .sensitivity import loss_curve, static_order
 
@@ -12,4 +13,5 @@ __all__ = (
     "static_order",
     "loss_curve",
     "exact_flag",
+    "plan",
 )
