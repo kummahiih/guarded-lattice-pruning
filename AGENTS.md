@@ -2,18 +2,17 @@
 
 ## When asked to implement the next task
 
-Use [the MVP queue](doc/tasks/README.md) as the source of progress across threads. A request to implement the next task authorizes one task and its unit tests. Planning, review and status requests do not start implementation.
+Use [the ordered task queue](doc/tasks/README.md) as the single record of progress across threads. “Implement the next task” means one unchecked assignment, its tests and its queue evidence. A planning, status or review request does not start implementation.
 
-1. Read the queue from the latest default branch, or from the shared working branch if the user names one. Check the current checkout and outstanding work for the first unchecked ID. Preserve unrelated changes. Base the task on a revision containing the previous completed tasks.
-2. Select the **first unchecked** entry in order. Read its linked prompt, shared fixtures and the relevant existing tests. Report the ID and the behavior to be delivered. Do not start a later task to work around an unfinished prerequisite.
-3. If this ID is already in a branch or pull request, inspect that work first. Resume the existing change when appropriate. If it is complete and waiting for integration, identify the pending change instead of duplicating it or silently advancing. Only one thread should work on the next task at a time.
-4. Implement just that prompt. Add a focused regression test, run it and run the complete suite using the [queue instructions](doc/tasks/README.md#running-the-tests). Do not mark the task done if tests fail, are skipped in place of required checks, or cannot run.
-5. On success check only its box in the same change as the code and tests. Add an indented line below it with the test module, command or suite name, and actual outcome. Confirm the queue has not advanced in another thread before recording completion. Report changes, test results, outstanding limitations and the next ID, then stop.
+1. Read the queue on the latest default branch, or on the shared working branch the user names. Verify that the checkout includes the completed prerequisites. Preserve unrelated work. If every entry is checked, report completion and stop.
+2. Select the **first unchecked** ID in order. Read its linked prompt, shared contract, relevant fixtures and current tests. Announce the ID and expected result. Check branches and open pull requests for that ID, including work begun in another thread. Resume matching work when appropriate. If a finished change awaits integration, link it and stop. Never duplicate it or skip ahead.
+3. Implement only that prompt. Use the existing review workflow. A branch and pull request should identify the ID. Keep the change reviewable and avoid unrelated refactors. Do not merge or publish a release as part of the one-task prompt.
+4. Run the named focused tests and the [whole suite](doc/tasks/README.md#running-the-tests). Include any task-specific evidence. If a required input, approval, profile or test is missing, complete independent checks, explain the exact blocker, leave the entry unchecked and stop. Do not pass off skipped checks as coverage.
+5. On success recheck the branch and queue for concurrent progress. Check only that ID in the same change as the work and tests. Add an indented evidence line naming the tests, actual counts, outcome and any required report. Leave every previous completion intact. No second progress file or current-task pointer.
+6. Report the commit or branch, pull request if applicable, test outcomes, limitations and the next ID, then stop. State if the change is local or awaiting merge. Start another thread after integration or explicitly name the shared branch that already contains the change.
 
-In the handoff, identify the commit or branch containing the updated queue. If progress is only local or awaiting merge, state that explicitly. A fresh thread sees it when the change reaches the branch it reads. Respect the repository's normal review process. Never force-push or merge unrelated work. If all seven tasks are checked, report the milestone and stop.
+## Scope and evidence
 
-## Reference scope
-
-Use the Python standard library and local, deterministic unit tests for this queue. Keep the implementation independent of third-party research code. No package installation, network-dependent tests, external data, model downloads, simulations, benchmark runs, CI changes or publishing are required. The [design documents](https://github.com/kummahiih/guarded-lattice-pruning/blob/2f564f412d2ebc8485403a87ee2e8a3276e795dd/doc/README.md) describe later work. They do not authorize those actions.
-
-A test result is evidence about the tested implementation. Keep the Lean replay, numerical assumptions, calibration comparisons and measured inference performance separate.
+- Use standard-library tests and fixed local fixtures by default. Keep the exact path independent of optional backends. Preserve the [reference results](doc/results/reference-mvp/README.md) as historical evidence. Write any new results separately.
+- Follow the selected task's prerequisites. A reference to a design document is not authorization to install packages, trust a scanner, fetch model weights or datasets, run an external experiment, change CI or publish artifacts. Reuse approval already covering the exact action and inputs. Keep secrets, model files, private calibration rows and caches out of Git.
+- Separate proof scope, exact tests, numerical evidence, calibration scores, held-out quality and hardware measurements. Report fallback and negative results. Never claim that a Python implementation has inherited a Lean proof.

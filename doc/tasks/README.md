@@ -1,12 +1,14 @@
 # GLP task queue
 
-**Goal** — turn a small, fixed feed-forward layer into a physically narrower, callable layer with refitted weights and an auditable choice of deleted channels. The first useful result is a guard over supplied losses. The reference MVP uses exact rational arithmetic and requires no package installation.
+**Goal** — keep the small exact implementation as a correctness reference, reduce repeated work and test physically smaller executable models. The [reference MVP results](../results/reference-mvp/README.md) motivate the next comparisons. See the [milestones and prerequisites](after-mvp.md) for what each stage establishes.
 
 In a thread opened on this repository, say **“Implement the next task.”** In an unbound thread, say **“Implement the next task in kummahiih/guarded-lattice-pruning. Read AGENTS.md first.”**
 
 ## Ordered tasks
 
 Each link is a self-contained assignment when read with the shared contract below. The first unchecked item is next. Each task builds on the checked items above it. Keep progress here so a new thread can recover it from Git. Use one thread at a time. Start the next one after the previous change reaches `main`, or name the same working branch in both threads.
+
+### Reference MVP
 
 - [x] **GLP-01** [Select safe segments](01-segment-guard.md) — take two orders and loss curves, return a nested order.
   - `test_segment_guard.py` passed all 14 tests. Full `unittest` discovery passed all 14 tests with no skips.
@@ -23,6 +25,36 @@ Each link is a self-contained assignment when read with the shared contract belo
 - [x] **GLP-07** [Physically narrow a feed-forward network](07-compact-network.md) — calibrate on seven fixed rows, remove channels and run the smaller model.
   - `test_compact_network.py` passed all 10 tests. Full `unittest` discovery passed all 83 tests with no skips.
 
+### Exact pruning and measured performance
+
+- [ ] **GLP-08** [Recompute greedy sensitivity](08-greedy.md) — Choose the best single extension at each step.
+- [ ] **GLP-09** [Score an order with reverse elimination](09-reverse-sweep.md) — Compute the full loss curve in one sweep.
+- [ ] **GLP-10** [Reuse one moment factor for group scores](10-shared-scores.md) — Score all groups without reconstructing each deletion.
+- [ ] **GLP-11** [Use shared scores and sweeps in the planner](11-planner-reuse.md) — Reserve coefficient reconstruction for requested budgets.
+- [ ] **GLP-12** [Guard an externally supplied order](12-supplied-order.md) — Compare greedy or any valid order against the static baseline.
+- [ ] **GLP-13** [Stream exact calibration rows](13-streaming-moment.md) — Bound moment collection memory independently of row count.
+- [ ] **GLP-14** [Generate a conditional window order](14-conditional-windows.md) — Construct restricted lattice candidates above eight groups.
+- [ ] **GLP-15** [Measure the optimized reference paths](15-comparison-report.md) — Record matched quality, preparation costs and fallback behavior.
+
+### Local preflight and evaluation
+
+- [ ] **GLP-16** [Verify local artifact manifests](16-artifact-manifest.md) — Reject unexpected files and unapproved bytes without loading models.
+- [ ] **GLP-17** [Plan matched budgets and retrieval metrics](17-evaluation-contract.md) — Test the evaluation math before loading any model.
+
+### Numerical and framework profiles
+
+- [ ] **GLP-18** [Review the CPU numerical environment](18-numerical-profile.md) — Check scanner provenance and the numerical dependency inventory.
+- [ ] **GLP-19** [Calibrate and refit one layer in FP64](19-fp64-refit.md) — Compare streamed numerical moments and one-mask solves with exact results.
+- [ ] **GLP-20** [Share numerical factors across scores and budgets](20-fp64-curves.md) — Compute FP64 static scores and complete curves with reusable factors.
+- [ ] **GLP-21** [Guard a numerical window challenger](21-numerical-guard.md) — Evaluate restricted orders on the original metric and audit stored fits.
+- [ ] **GLP-22** [Review the optional CPU model environment](22-framework-profile.md) — Extend the reviewed inventory to the offline transformer stack.
+
+### Physical exports and pretrained evaluation
+
+- [ ] **GLP-23** [Physically narrow a locally constructed BERT](23-bert-adapter.md) — Prove reduced shapes and standard offline save and reload.
+- [ ] **GLP-24** [Prepare the MiniLM trial and validate local inputs](24-minilm-preflight.md) — Freeze the experiment and verify artifact, data and resource constraints.
+- [ ] **GLP-25** [Measure the first pretrained compression trial](25-minilm-trial.md) — Evaluate quality and resource use on physically narrower stock exports.
+
 ## Milestones
 
 | After | What a caller can do | Evidence |
@@ -31,14 +63,24 @@ Each link is a self-contained assignment when read with the shared contract belo
 | GLP-04 | Rank groups and reconstruct a layer without a lattice proposal | Exact weights, group interactions, empty and full masks |
 | GLP-06 | Generate and guard a canonical proposal end to end | Both published examples, including a case where the baseline wins |
 | GLP-07 | Execute a compressed two-layer network | Hidden width 3 to 1, weight count 12 to 4, explicit output and calibration checks |
+| GLP-08 | Compare a recomputed greedy order with static and lattice orders | Exact crossing curves in E |
+| GLP-11 | Evaluate a plan with shared scores and reverse sweeps | Direct parity and measured reconstruction call counts |
+| GLP-15 | Compare supplied and restricted candidates after streaming calibration | Matched local report with timing, costs, acceptance and fallback |
+| GLP-17 | Check local artifacts and define fair physical budgets | Rejected inputs and exact test cases for budget and retrieval metrics |
+| GLP-21 | Evaluate a numerical guarded path | Matched exact fixtures, recorded uncertainty and cast checks |
+| GLP-23 | Reload a smaller stock BERT locally | Physical tensor shapes and output parity against padded refits |
+| GLP-25 | Evaluate a pretrained model | Reproducible, rights-cleared trial including negative results |
 
 ## Shared contract
 
-- Read [AGENTS.md](../../AGENTS.md) and [the exact fixtures](fixtures.md). Use `src/guarded_lattice_pruning/` and `tests/`. Choose small ordinary functions and immutable tuples. Public names in the prompts are the initial interface. Reuse earlier work.
+- Read [AGENTS.md](../../AGENTS.md) and [the exact fixtures](fixtures.md). Use `src/guarded_lattice_pruning/` and the test location in the prompt. Choose small ordinary functions and immutable tuples. Public names in the prompts are the initial interface. Reuse earlier work.
 - Use only Python integers and `fractions.Fraction` for the reference calculations. Reject booleans and floating-point values where exact inputs are required. No epsilon ties. Use explicit errors for invalid inputs. Avoid mutating caller data.
 - Group IDs are zero-based. A budget counts whole **deleted groups**. A rank-zero mask is empty. Record one loss for every rank through complete deletion. Use original IDs to break ties and preserve original column order in returned weights.
 - The initial matrix path covers small, symmetric positive definite uncentered input moments, fixed bias and unrestricted consumer refits. Reject unsupported singular inputs explicitly. Keep zero-weight columns available as regressors. No silent damping or automatic removal.
-- Only GLP-05's exhaustive generator has the eight-group cap. The planner must remain usable in sensitivity-only mode when enumeration is unavailable. The phase gates in the [research roadmap](https://github.com/kummahiih/guarded-lattice-pruning/blob/2f564f412d2ebc8485403a87ee2e8a3276e795dd/doc/17-roadmap.md) remain separate from this small MVP.
+- The eight-group cap applies to each exact enumeration, including each local window. It does not limit the number of groups in supplied orders, static plans or guard calls. The planner must remain usable in sensitivity-only mode when enumeration is unavailable. The phase gates in the [research roadmap](https://github.com/kummahiih/guarded-lattice-pruning/blob/2f564f412d2ebc8485403a87ee2e8a3276e795dd/doc/17-roadmap.md) remain separate from this small MVP.
+- Keep exact comparisons and numerical decisions distinct. The numerical tasks use isolated optional backends. Preserve exact public functions and their standard-library tests.
+- GLP-08 through GLP-17 use local fixtures with no installs or model downloads. GLP-15 includes bounded CPU profiling. The review tasks GLP-18 and GLP-22 need current provenance and advisory evidence. Respect their findings. For a required environment or input that is unavailable, state what is missing and leave the dependent task unchecked.
+- GLP-23 uses a locally constructed model. GLP-24 only prepares the trial. GLP-25 requires actual approved inputs and permission for that experiment. The ordinary task prompt alone does not grant model acquisition, installation or data redistribution rights.
 
 ## Running the tests
 
@@ -48,8 +90,15 @@ From the repository root, use the standard-library suite with the source directo
 PYTHONPATH=src python3 -B -S -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-For the focused run, replace `test_*.py` with the task's named test file. The required tests must be discovered and pass. Include each task's status and evidence in the change that delivers it. Never maintain a separate “current task” pointer.
+Run the focused command in the selected assignment and the full standard-library suite above. For optional numerical work, also run the first command below in the reviewed numerical environment. For model integration work, run both optional suites in the applicable reviewed environments. These optional directories appear with their first tasks.
 
-## After the MVP
+```sh
+PYTHONPATH=src python3 -B -m unittest discover -s tests_optional/numerical -p 'test_*.py' -v
+PYTHONPATH=src python3 -B -m unittest discover -s tests_optional/models -p 'test_*.py' -v
+```
 
-Review [the next milestones](after-mvp.md) only after GLP-07. The reference network demonstrates a real shape change. Performance, pretrained-model quality, production readiness and any new formal claims still need independent evidence.
+Record actual nonzero discovery counts and outcomes. A required skip, missing profile, collection error or dry run cannot stand in for acceptance. Keep benchmarks out of ordinary unit-test discovery. A review task may document a substantiated hold, which remains binding for dependent execution.
+
+## Handoff
+
+Check only the completed ID and add its evidence beneath the checkbox in the same commit as the work. Report the ID, branch or commit, test results, remaining limits and the following unchecked ID. Stop there. Keep this list as the only progress record. If the change is awaiting merge, the next thread should recognize that work and avoid duplicating it.

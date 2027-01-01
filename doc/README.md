@@ -4,7 +4,7 @@
 
 Proposed library by Pauli Rikula • Apache License 2.0 • `guarded_lattice_pruning`
 
-For the next unit-testable step, use the [MVP task queue on main](https://github.com/kummahiih/guarded-lattice-pruning/tree/main/doc/tasks) and [repository instructions](https://github.com/kummahiih/guarded-lattice-pruning/blob/main/AGENTS.md). The queue is the single progress record across threads.
+For the next unit-testable step, use the [ordered task queue](tasks/README.md) and [repository instructions](../AGENTS.md). The queue is the single progress record across threads. In a repository thread, say **“Implement the next task.”**
 
 The [reference MVP validation report](results/reference-mvp/README.md) records the first executable checks, the saved MNIST replay, CPU measurements, and optimization priorities. The [diagnostics and logs](results/reference-mvp/diagnostics/README.md) include instructions for reproducing the results.
 
