@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from fractions import Fraction
 
+from ._linalg import dot, exact_matrices
 from .geometry import coordinates, validate_groups, validate_order
 from .reconstruction import refit
 
@@ -69,3 +70,55 @@ def loss_curve(
         refit(W, H, deleted[:end])[2]
         for end in range(0, len(deleted) + 1, width)
     )
+
+
+def _eliminate_last(residual, k):
+    """Check pivot k and replace the leading k-by-k block by its Schur complement."""
+    pivot_row = residual[k]
+    pivot = pivot_row[k]
+    if pivot <= 0:
+        raise ValueError("H must be positive definite")
+    for i in range(k):
+        row = residual[i]
+        scale = row[k] / pivot
+        for j in range(i + 1):
+            row[j] -= scale * pivot_row[j]
+            residual[j][i] = row[j]
+
+
+def sweep_losses(
+    W: Sequence[Sequence[int | Fraction]],
+    H: Sequence[Sequence[int | Fraction]],
+    groups: Sequence[Sequence[int]],
+    order: Sequence[int],
+) -> tuple[Fraction, ...]:
+    """Score every deletion prefix in one reverse elimination (Algorithm 3).
+
+    As in loss_curve, groups have equal width and H must be symmetric
+    positive definite. No fitted coefficients are constructed.
+
+    For m outputs and d inputs, the weight Gram takes O(m d^2) operations.
+    Elimination takes O(d^3). With group width b, scoring rank r visits
+    (b r)^2 entries, at most O(d^3) across all ranks. Including validated
+    copies, storage is O(d^2 + m d) scalars. Counts ignore rational bit growth.
+    """
+    W, H = exact_matrices(W, H)
+    groups = validate_groups(groups, len(H))
+    order = validate_order(order, len(groups))
+    perm = coordinates(groups, order)
+    width = len(groups[0])
+
+    columns = tuple(zip(*W))
+    gram = [[dot(columns[i], columns[j]) for j in perm] for i in perm]
+    residual = [[H[i][j] for j in perm] for i in perm]
+    losses = [Fraction(0)] * (len(groups) + 1)
+    for end in range(len(H), 0, -1):
+        # The leading block is conditioned on the retained suffix perm[end:].
+        if end % width == 0:
+            losses[end // width] = sum(
+                residual[i][j] * gram[i][j]
+                for i in range(end)
+                for j in range(end)
+            )
+        _eliminate_last(residual, end - 1)
+    return tuple(losses)

@@ -5,7 +5,7 @@ from .guards import segment_guard, two_pass_guard
 from .network import compact_network
 from .planner import plan
 from .reconstruction import refit
-from .sensitivity import greedy_order, loss_curve, static_order
+from .sensitivity import greedy_order, loss_curve, static_order, sweep_losses
 
 __all__ = (
     "segment_guard",
@@ -14,6 +14,7 @@ __all__ = (
     "static_order",
     "greedy_order",
     "loss_curve",
+    "sweep_losses",
     "exact_flag",
     "plan",
     "compact_network",
