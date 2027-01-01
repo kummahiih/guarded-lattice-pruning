@@ -1,19 +1,31 @@
 # Beyond the reference MVP
 
-[Active queue](README.md) · [Research roadmap](https://github.com/kummahiih/guarded-lattice-pruning/blob/2f564f412d2ebc8485403a87ee2e8a3276e795dd/doc/17-roadmap.md)
+[Ordered task queue](README.md) · [Validation results](../results/reference-mvp/README.md) · [Research roadmap](../17-roadmap.md)
 
-These are proposed follow-up prompts. They are outside the seven-task queue. After the reference review, select which work to activate and place it in the same ordered queue. Preserve completed entries. Each follow-up should retain GLP-01 through GLP-07 as regression coverage.
+Run one assignment per thread with **“Implement the next task.”** The first unchecked entry in the ordered queue selects the work. This page explains the sequence. Completion is recorded only in the queue.
 
-## Complete the reference comparison
+## Why this order
 
-- **Recomputed greedy comparator.** At every step evaluate all remaining one-group extensions by direct refit. Select the least loss and break ties by original ID. Verify every decision against independently enumerated extensions on [A and C](fixtures.md). Check that its loss curve matches direct refits on its chosen masks.
-- **Reverse elimination.** Implement the paper’s Algorithm 3 with rational arithmetic and group-boundary contractions. Compare every rank against the direct GLP-04 curve for every order in A and C, including the two endpoints and a noncontiguous group case. Keep the direct route as the oracle.
-- **Reference evidence.** Reconcile the complete published guard pattern count and the stored MNIST curves if reviewed local inputs are available. Record missing evidence explicitly. Do not count this small MVP as full [Phase 1 verification](https://github.com/kummahiih/guarded-lattice-pruning/blob/2f564f412d2ebc8485403a87ee2e8a3276e795dd/doc/16-verification.md).
+The [archived MNIST replay](../results/reference-mvp/diagnostics/logs/mnist.log) found four improved lattice masks and no safe nested departure from static. Greedy as the challenger yielded 19 accepted changes, including one held-out regression. [Fixture E](fixtures.md#e--a-budget-where-the-lattice-beats-greedy) reverses the relative advantage at adjacent budgets. Compare both raw orders and each guarded path.
 
-## Prepare for a practical model
+The [reference profile](../results/reference-mvp/diagnostics/logs/measure.log) found 27 full refits and 255 determinant evaluations at eight groups with one requested fit. The guard scan was inexpensive. Retain the exhaustive generator for small problems and remove repeated refitting before increasing the scope of the experiments.
 
-1. **Artifact admission.** Define a local manifest check with bounded sizes, full revisions and exact approved hashes. Unit-test duplicate paths, path traversal, prohibited file types, mismatched digests and over-budget files using local fixtures. Resolve the [scanner and dependency review](https://github.com/kummahiih/guarded-lattice-pruning/blob/2f564f412d2ebc8485403a87ee2e8a3276e795dd/doc/13-scanner-bootstrap.md) before installation.
-2. **Numerical reference.** In an approved numerical environment, implement one FP64 refit and streaming moment collection. Check the exact fixtures and partition invariance of the moment. Record rank decisions, damping and raw error separately. Compare the direct and triangular curve evaluators in their own subsequent change.
-3. **Local candidate.** Limit the challenger to conditional windows in the static order. Compare each window cost against the original determinant difference on small matrices. Keep all full-layer loss checks and label the proposal as restricted. See [filtration candidates](https://github.com/kummahiih/guarded-lattice-pruning/blob/2f564f412d2ebc8485403a87ee2e8a3276e795dd/doc/04-filtration-candidates.md).
-4. **Physical FFN adapter.** In an approved framework environment, slice a tiny locally constructed BERT feed-forward pair and its biases. Verify stock save and offline reload in a clean process, retained indices, equal compact outputs and fewer stored parameters. No downloaded model is needed for this test.
-5. **First pretrained trial.** Only after artifact and data admission, run the [MiniLM plan](https://github.com/kummahiih/guarded-lattice-pruning/blob/2f564f412d2ebc8485403a87ee2e8a3276e795dd/doc/09-models-and-export.md). Verify three stock-reloadable smaller widths, compare against static, and report actual size, memory, latency and held-out retrieval quality. Use the [evaluation protocol](https://github.com/kummahiih/guarded-lattice-pruning/blob/2f564f412d2ebc8485403a87ee2e8a3276e795dd/doc/10-experiments.md). Treat this as a separately authorized experiment.
+## Milestones and prerequisites
+
+| Range | Result | Inputs and evidence |
+|---|---|---|
+| GLP-08–11 | Recomputed greedy, reverse elimination, shared static scores and planner integration | Standard library, exact fixtures, unchanged direct oracles and operation counts |
+| GLP-12–15 | Externally supplied orders, streaming calibration, bounded local windows and a matched report | Local deterministic tests and a separate small CPU comparison |
+| GLP-16–17 | Artifact checks, legal model widths and retrieval metrics | Temporary local files and hand-computable examples |
+| GLP-18–21 | Reviewed CPU numerical environment, FP64 solves and guarded comparisons | Explicit profile review before optional execution, exact differential tests and numerical diagnostics |
+| GLP-22–23 | Reviewed stock model stack and physical BERT export | Approved local framework environment, no pretrained weights |
+| GLP-24–25 | Frozen MiniLM protocol followed by an authorized offline trial | Reviewed pinned inputs, model and data rights, separate calibration and final measurements |
+
+Keep the earlier reference results pinned to their original revision. The archived scaling script asserts historical refit counts and is deliberately unsuitable as a regression test for the optimized planner. Preserve that evidence and record new measurements separately.
+
+## Boundaries of the evidence
+
+- The [guard pattern replay](../results/reference-mvp/diagnostics/logs/patterns.log) checked 7,199 patterns. The projection checks covered 348 masks across seven fixed cases. The roadmap's broader seeded reference target remains separate.
+- A local conditional window can preserve exact costs within its restricted family while missing a global stage. Check every guard on the full declared layer objective.
+- A completed profile assessment may identify a hold. Resolve it before executing the affected backend. A test manifest or a candidate revision listed in the design plans does not approve any real artifact.
+- A smaller executable test network establishes shape reduction. Pretrained quality, latency and resource savings require the measurements in the later trial.
