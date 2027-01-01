@@ -63,15 +63,16 @@ def compact_network(
     calibration_rows: _Matrix,
     budget: int,
     *,
-    candidate: str | None = "exact",
+    candidate: str | Sequence[int] | None = "exact",
     guard: str = "two_pass",
 ) -> tuple[Network, Plan]:
     """Delete hidden channels and return the reduced network and its plan.
 
     Use integers or Fractions. The hidden moment must be positive definite
-    and at least one channel must survive. Pass candidate=None for static
-    refitting. Loss measures output fidelity on these rows only. Task
-    performance and latency require separate evaluation.
+    and at least one channel must survive. Pass a permutation of hidden
+    channel IDs as candidate to guard it against static sensitivity, or
+    candidate=None for static refitting alone. Loss measures output fidelity
+    on these rows only. Task performance and latency require separate evaluation.
 
     >>> from guarded_lattice_pruning import compact_network
     >>> identity = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
