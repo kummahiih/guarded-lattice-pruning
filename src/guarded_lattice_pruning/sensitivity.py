@@ -23,6 +23,33 @@ def static_order(
     return tuple(order), scores
 
 
+def greedy_order(
+    W: Sequence[Sequence[int | Fraction]],
+    H: Sequence[Sequence[int | Fraction]],
+    groups: Sequence[Sequence[int]],
+) -> tuple[tuple[int, ...], tuple[Fraction, ...]]:
+    """Return the greedy deletion order and total losses from rank zero onward.
+
+    Refit the original layer for every one-group extension of the current
+    mask, breaking equal losses by original group label. For n groups this
+    takes n * (n + 1) / 2 direct refits, including the final deletion.
+    """
+    groups = validate_groups(groups, len(H))
+    remaining = dict(enumerate(groups))
+    deleted: tuple[int, ...] = ()
+    order = []
+    losses = [Fraction(0)]
+    while remaining:
+        loss, winner = min(
+            (refit(W, H, deleted + group)[2], label)
+            for label, group in remaining.items()
+        )
+        deleted += remaining.pop(winner)
+        order.append(winner)
+        losses.append(loss)
+    return tuple(order), tuple(losses)
+
+
 def loss_curve(
     W: Sequence[Sequence[int | Fraction]],
     H: Sequence[Sequence[int | Fraction]],
