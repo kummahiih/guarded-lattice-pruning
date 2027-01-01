@@ -4,9 +4,11 @@
 
 In a thread opened on this repository, say **“Implement the next task.”** In an unbound thread, say **“Implement the next task in kummahiih/guarded-lattice-pruning. Read AGENTS.md first.”**
 
+To focus on the [GPU optimizer](#gpu-optimizer) after GLP-12, say **“Implement the next GPU task.”** This selects only the first unchecked GPU entry. The ordinary prompt still follows file order, with GLP-01 through GLP-25 first.
+
 ## Ordered tasks
 
-Each link is a self-contained assignment when read with the shared contract below. The first unchecked item is next. Each task builds on the checked items above it. Keep progress here so a new thread can recover it from Git. Use one thread at a time. Start the next one after the previous change reaches `main`, or name the same working branch in both threads.
+Each link is a self-contained assignment when read with the shared contract below. Take the first unchecked item in the requested scope. Use the prerequisites for that sequence. Keep progress here so a new thread can recover it from Git. Use one thread at a time. Start the next one after the previous change reaches `main`, or name the same working branch in both threads.
 
 ### Reference MVP
 
@@ -60,6 +62,23 @@ Each link is a self-contained assignment when read with the shared contract belo
 - [ ] **GLP-24** [Prepare the MiniLM trial and validate local inputs](24-minilm-preflight.md) — Freeze the experiment and verify artifact, data and resource constraints.
 - [ ] **GLP-25** [Measure the first pretrained compression trial](25-minilm-trial.md) — Evaluate quality and resource use on physically narrower stock exports.
 
+## GPU optimizer
+
+Read the [PyTorch plan, memory limits and tests](gpu/README.md) alongside each assignment. This sequence needs GLP-12 and each preceding GPU entry. It can start before GLP-13 through GLP-25. Reuse shared numerical work as it lands. GPU-07 delivers a usable planner for supplied orders. GPU-11 and GPU-12 require measured CUDA execution. The task prompt does not authorize installing packages or fetching models.
+
+- [ ] **GPU-01** [Estimate optimizer memory before allocation](gpu/01-memory.md) — Plan tiles and refuse oversized workloads without importing PyTorch.
+- [ ] **GPU-02** [Review the optional PyTorch and CUDA environment](gpu/02-profile.md) — Check artifacts and driver compatibility separately from CPU approval.
+- [ ] **GPU-03** [Stream calibration into a tensor moment](gpu/03-moments.md) — Accumulate valid activation rows with batched matrix products.
+- [ ] **GPU-04** [Refit one mask on the selected device](gpu/04-refit.md) — Solve the retained system and audit the reconstructed weights.
+- [ ] **GPU-05** [Batch static group sensitivity solves](gpu/05-scores.md) — Reuse one full factor and tile joint precision blocks.
+- [ ] **GPU-06** [Obtain all prefix losses in one tensor pass](gpu/06-curves.md) — Use a triangular factor and reverse cumulative energy.
+- [ ] **GPU-07** [Connect the tensor optimizer to guarded selection](gpu/07-plan.md) — Expose a usable planner with requested fits and explicit fallback.
+- [ ] **GPU-08** [Batch conditional lattice windows](gpu/08-windows.md) — Compute bounded local proposals without per-subset device transfers.
+- [ ] **GPU-09** [Vectorize recomputed greedy pruning](gpu/09-greedy.md) — Batch the remaining scores at each sequential decision.
+- [ ] **GPU-10** [Audit an optional FP32 execution policy](gpu/10-precision.md) — Recheck uncertain rankings and exported coefficients against FP64.
+- [ ] **GPU-11** [Verify the optimizer on a real CUDA device](gpu/11-cuda-parity.md) — Verify actual device use and quantify drift on matched inputs.
+- [ ] **GPU-12** [Measure CPU versus CUDA on desktop-sized layers](gpu/12-benchmark.md) — Report crossover, memory peaks and whether GPU acceleration helps.
+
 ## Milestones
 
 | After | What a caller can do | Evidence |
@@ -75,6 +94,8 @@ Each link is a self-contained assignment when read with the shared contract belo
 | GLP-21 | Evaluate a numerical guarded path | Matched exact fixtures, recorded uncertainty and cast checks |
 | GLP-23 | Reload a smaller stock BERT locally | Physical tensor shapes and output parity against padded refits |
 | GLP-25 | Evaluate a pretrained model | Reproducible, rights-cleared trial including negative results |
+| GPU-07 | Optimize supplied orders and reconstruct requested budgets with PyTorch | CPU tensor parity with the exact reference and explicit device selection |
+| GPU-12 | Assess whether the GPU saves preparation time | Paired CPU and CUDA timings, memory peaks and error checks |
 
 ## Shared contract
 
@@ -95,7 +116,7 @@ From the repository root, use the standard-library suite with the source directo
 PYTHONPATH=src python3 -B -S -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-Run the focused command in the selected assignment and the full standard-library suite above. For optional numerical work, also run the first command below in the reviewed numerical environment. For model integration work, run both optional suites in the applicable reviewed environments. These optional directories appear with their first tasks.
+Run the focused command in the selected assignment and the full standard-library suite above. For GPU tasks follow the [device-specific test instructions](gpu/README.md#tests-and-handoff). For GLP numerical work, also run the first command below in the reviewed numerical environment. For model integration work, run both optional suites in the applicable reviewed environments. These optional directories appear with their first tasks.
 
 ```sh
 PYTHONPATH=src python3 -B -m unittest discover -s tests_optional/numerical -p 'test_*.py' -v
@@ -106,4 +127,4 @@ Record actual nonzero discovery counts and outcomes. A required skip, missing pr
 
 ## Handoff
 
-Check only the completed ID and add its evidence beneath the checkbox in the same commit as the work. Report the ID, branch or commit, test results, remaining limits and the following unchecked ID. Stop there. Keep this list as the only progress record. If the change is awaiting merge, the next thread should recognize that work and avoid duplicating it.
+Check only the completed ID and add its evidence beneath the checkbox in the same commit as the work. Report the ID, branch or commit, test results, remaining limits and the following unchecked ID in the selected scope. Stop there. Keep this list as the only progress record. If the change is awaiting merge, the next thread should recognize that work and avoid duplicating it.
