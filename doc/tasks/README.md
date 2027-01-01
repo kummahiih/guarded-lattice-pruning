@@ -41,7 +41,8 @@ Each link is a self-contained assignment when read with the shared contract belo
   - `test_supplied_order.py` passed all 9 tests. In F the supplied order bypassed enumeration and gave 38/9 at rank two with two-pass versus 23 with the segment guard. Default mode still fell back to static. Both guards matched the independent greedy comparisons in E and compact outputs matched padded refits at both nonzero budgets in D. Full `unittest` discovery passed all 128 tests with no skips.
 - [x] **GLP-13** [Stream exact calibration rows](13-streaming-moment.md) — Bound moment collection memory independently of row count.
   - `test_streaming_moment.py` passed all 6 tests. D and E matched exact moments, plans and compact outputs for lists, generators, uneven partitions and repeated rows. A one-shot iterator with a reused activation buffer verified row-by-row processing. Full `unittest` discovery passed all 134 tests with no skips.
-- [ ] **GLP-14** [Generate a conditional window order](14-conditional-windows.md) — Construct restricted lattice candidates above eight groups.
+- [x] **GLP-14** [Generate a conditional window order](14-conditional-windows.md) — Construct restricted lattice candidates above eight groups.
+  - `test_conditional_windows.py` passed all 11 tests, including 368 exact determinant ratio checks, both G examples and zero-scale fallbacks. On F, three-group windows gave rank-two losses of 38/9 with two-pass and 23 with the segment guard. Full `unittest` discovery passed all 145 tests with no skips.
 - [ ] **GLP-15** [Measure the optimized reference paths](15-comparison-report.md) — Record matched quality, preparation costs and fallback behavior.
 
 ### Local preflight and evaluation
