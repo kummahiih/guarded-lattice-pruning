@@ -33,7 +33,8 @@ Each link is a self-contained assignment when read with the shared contract belo
   - `test_reverse_sweep.py` passed all 11 tests. Every rank matched direct refits for all 6 A orders, all 24 orders of each sign of C, both grouped C orders, E and multiple outputs. Instrumentation on A confirmed one descending pass and zero refits. Full `unittest` discovery passed all 103 tests with no skips.
 - [x] **GLP-10** [Reuse one moment factor for group scores](10-shared-scores.md) — Score all groups without reconstructing each deletion.
   - `test_shared_scores.py` passed all 11 tests. Scores and orders matched direct deletion, including both signs of C and nine groups in F. Two pairs with two outputs used one moment factorization, four column solves, two block factorizations, four block solves and zero refits. Full `unittest` discovery passed all 114 tests with no skips.
-- [ ] **GLP-11** [Use shared scores and sweeps in the planner](11-planner-reuse.md) — Reserve coefficient reconstruction for requested budgets.
+- [x] **GLP-11** [Use shared scores and sweeps in the planner](11-planner-reuse.md) — Reserve coefficient reconstruction for requested budgets.
+  - `test_planner_reuse.py` passed all 5 tests. Plans matched direct refits on A–F with both guards and in static-only mode. Each distinct order used one sweep. The eight-group midpoint dropped from 27 full refits to one, with zero for no requests and 255 separate flag factorizations in both cases. Full `unittest` discovery passed all 119 tests with no skips.
 - [ ] **GLP-12** [Guard an externally supplied order](12-supplied-order.md) — Compare greedy or any valid order against the static baseline.
 - [ ] **GLP-13** [Stream exact calibration rows](13-streaming-moment.md) — Bound moment collection memory independently of row count.
 - [ ] **GLP-14** [Generate a conditional window order](14-conditional-windows.md) — Construct restricted lattice candidates above eight groups.
