@@ -1,0 +1,147 @@
+# Guarded Lattice Pruning (GLP)
+
+GLP removes hidden channels from small neural networks and refits the remaining weights by least squares. It compares a **static sensitivity** order with a **lattice** order. The guard chooses a sequence of deletions whose refitted loss is no higher than the static baseline at every budget on the same calibration data.
+
+The current Python library is an exact-arithmetic research tool. You can run a physically narrower two-layer ReLU network, plan several budgets for a linear layer, or compare pruning orders. Pretrained model loading and Hugging Face export are [planned work](doc/tasks/after-mvp.md).
+
+## Getting started
+
+Use **Python 3.10 or newer**. The library and unit tests need only the standard library, so [requirements.txt](requirements.txt) contains no packages to install. Run directly from the checkout.
+
+```sh
+git clone https://github.com/kummahiih/guarded-lattice-pruning.git
+cd guarded-lattice-pruning
+```
+
+From the repository root, start Python with `src` on its import path.
+
+**Linux or macOS**
+
+```sh
+PYTHONPATH=src python3
+```
+
+**Windows PowerShell**
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path .\src).Path
+py -3
+```
+
+Paste either example below into the Python session. If you prefer a script, save the first example as `demo.py` in the repository root and run `PYTHONPATH=src python3 demo.py` on Linux or macOS, or `py -3 demo.py` in the PowerShell session above.
+
+## Compress a network
+
+This network has three inputs, three hidden channels and one output. The first layer copies the inputs, ReLU clips negative values to zero, and the second layer sums the activations and adds 5. The seven calibration rows tell GLP which activations tend to occur together.
+
+```python
+from guarded_lattice_pruning import compact_network
+
+rows = [
+    (1, 0, 2), (1, 0, 2), (1, 0, 1), (1, 0, 0),
+    (0, 1, 0), (0, 1, 0), (0, 1, 0),
+]
+
+model, result = compact_network(
+    producer_weights=((1, 0, 0), (0, 1, 0), (0, 0, 1)),
+    producer_bias=(0, 0, 0),
+    consumer_weights=((1, 1, 1),),
+    consumer_bias=(5,),
+    calibration_rows=rows,
+    budget=2,
+)
+
+kept, weights, loss = result.fits[2]
+print("Kept channel IDs", kept)
+print("Refitted weight", weights[0][0])
+print("Static loss", result.static_losses[2])
+print("Guarded loss", loss)
+print("Prediction", model((0, 0, 9))[0])
+```
+
+Expected output
+
+```text
+Kept channel IDs (2,)
+Refitted weight 14/9
+Static loss 23/7
+Guarded loss 38/63
+Prediction 19
+```
+
+**A budget counts deletions.** With `budget=2`, the model keeps one hidden channel. The producer shrinks from 3 × 3 to 1 × 3 and the consumer from 1 × 3 to 1 × 1. That leaves four weights out of twelve, excluding biases. The returned model accepts the original three-input rows.
+
+The loss here is the mean squared difference from the original output on the seven calibration rows. Try `model((0, 2, 0))[0]` on a new input. The compact model gives 5 while the original gives 7. A lower calibration loss does not guarantee better predictions on unseen data.
+
+## Compare several pruning budgets
+
+Use `plan` when you already have a consumer weight matrix `W` and an input second moment `H`. Each row of `W` corresponds to one output. For calibration inputs x, use the mean of the outer products x xᵀ without subtracting the mean. For a hidden layer, collect x **after** the activation.
+
+This [five-channel example](doc/tasks/fixtures.md#e--a-budget-where-the-lattice-beats-greedy) uses a sum of outer products, so the losses are sums of squared errors. It illustrates why the choice of budget matters.
+
+```python
+from guarded_lattice_pruning import greedy_order, plan
+
+W = ((1, 1, -1, 1, 1),)
+H = (
+    (6, 5, 2, 0, 0),
+    (5, 16, 12, 0, 0),
+    (2, 12, 16, 0, 0),
+    (0, 0, 0, 24, 24),
+    (0, 0, 0, 24, 32),
+)
+groups = ((0,), (1,), (2,), (3,), (4,))
+result = plan(W, H, groups, budgets=[2, 3])
+greedy, greedy_losses = greedy_order(W, H, groups)
+
+print("Deleted groups | Static | Greedy | Guarded")
+for r in (2, 3):
+    print(r, result.static_losses[r], greedy_losses[r], result.losses[r], sep=" | ")
+
+kept, weights, loss = result.fits[3]
+print("Kept column IDs", kept)
+```
+
+```text
+Deleted groups | Static | Greedy | Guarded
+2 | 79/4 | 10 | 79/4
+3 | 103/4 | 335/16 | 20
+Kept column IDs (3, 4)
+```
+
+Greedy recomputes the cheapest next deletion at each step. It wins at two deletions here. The guarded lattice order wins at three. The default guard compares the lattice order with **static** sensitivity. Greedy is a separate comparison in this example.
+
+### Reading a plan
+
+- `result.order[:r]` gives the first r deleted group IDs. Larger budgets keep all earlier deletions. The weights can be refitted separately at each budget.
+- `result.losses[r]` gives the selected loss at every rank from zero to complete deletion. `result.fits[r]` is available only for requested budgets and contains retained column IDs, compact weight rows and loss. Supply inputs in the retained column order and keep the original output bias.
+- `candidate=None` requests static refitting alone. `guard="segment"` compares whole spans between shared deletion sets. The default `guard="two_pass"` can switch between the two orders inside a span while preserving nested deletions.
+- `sweep_losses(W, H, groups, order)` scores every prefix of an order without constructing fitted weights. Use `refit(W, H, deleted)` for a single mask, where `deleted` contains original column IDs.
+
+### Input rules and limits
+
+| Input | Requirement |
+|---|---|
+| Numbers | Use Python integers or `fractions.Fraction` for weights, biases, rows and moments. Floats and booleans are rejected. |
+| Groups | Partition all input columns into equal-sized, nonempty groups. IDs start at zero. For four inputs, `((0, 2), (1, 3))` deletes columns in pairs. |
+| Calibration | The moment must be symmetric positive definite. Dead or linearly dependent activation columns can make it singular. Check the calibration rows if this raises an error. |
+| Budgets | `plan` permits zero through all groups deleted. `compact_network` uses one group per hidden channel and must retain at least one channel. |
+| Exact lattice search | With more than eight groups or a zero weight column, the default planner falls back to static sensitivity. Inspect `result.fallback_reason`. Exact rational computation can be expensive even with few wide groups. |
+
+## Run the tests
+
+From the repository root on Linux or macOS, run the standard-library suite.
+
+```sh
+PYTHONPATH=src python3 -B -S -m unittest discover -s tests -p 'test_*.py' -v
+```
+
+On Windows, set `$env:PYTHONPATH` as above and run `py -3 -B -S -m unittest discover -s tests -p 'test_*.py' -v`.
+
+## Research and development
+
+- [Validation report](doc/results/reference-mvp/README.md) and [reproduction instructions](doc/results/reference-mvp/diagnostics/README.md) cover the small executable networks, archived MNIST replay and CPU measurements.
+- [Algorithms and assumptions](doc/03-published-algorithms.md) and [verification scope](doc/01-evidence.md) connect the library to Pauli Rikula’s paper [*Can a lattice filtration improve channel pruning?*](https://certxiv.org/abs/certxiv:2701.00007v1). The Lean verification covers the mapped mathematical declarations. Python behavior is checked separately by tests.
+- [Design plans](doc/README.md), [task queue](doc/tasks/README.md) and [contributor instructions](AGENTS.md) describe ongoing work.
+
+**Author** Pauli Rikula · [Apache License 2.0](LICENSE)
