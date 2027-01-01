@@ -27,7 +27,8 @@ Each link is a self-contained assignment when read with the shared contract belo
 
 ### Exact pruning and measured performance
 
-- [ ] **GLP-08** [Recompute greedy sensitivity](08-greedy.md) — Choose the best single extension at each step.
+- [x] **GLP-08** [Recompute greedy sensitivity](08-greedy.md) — Choose the best single extension at each step.
+  - `test_greedy.py` passed all 9 tests, including all 15 direct refits in E. Greedy beat the lattice at rank two (10 vs 79/4) and lost at rank three (335/16 vs 20). Full `unittest` discovery passed all 92 tests with no skips.
 - [ ] **GLP-09** [Score an order with reverse elimination](09-reverse-sweep.md) — Compute the full loss curve in one sweep.
 - [ ] **GLP-10** [Reuse one moment factor for group scores](10-shared-scores.md) — Score all groups without reconstructing each deletion.
 - [ ] **GLP-11** [Use shared scores and sweeps in the planner](11-planner-reuse.md) — Reserve coefficient reconstruction for requested budgets.
