@@ -12,7 +12,8 @@ Each link is a self-contained assignment when read with the shared contract belo
   - `test_segment_guard.py` passed all 14 tests. Full `unittest` discovery passed all 14 tests with no skips.
 - [x] **GLP-02** [Find every feasible two-order improvement](02-two-pass-guard.md) — recover the paper’s strict gain from 23 to 38/9.
   - `test_two_pass_guard.py` passed all 9 tests, including 464 exhaustive cases. Full `unittest` discovery passed all 23 tests with no skips.
-- [ ] **GLP-03** [Refit one mask exactly](03-refit.md) — compute new weights and loss for one retained column set.
+- [x] **GLP-03** [Refit one mask exactly](03-refit.md) — compute new weights and loss for one retained column set.
+  - `test_refit.py` passed all 13 tests. Full `unittest` discovery passed all 36 tests with no skips.
 - [ ] **GLP-04** [Build a grouped sensitivity baseline](04-sensitivity.md) — produce a usable baseline order and every refitted prefix loss.
 - [ ] **GLP-05** [Construct the exact small flag](05-filtration.md) — return exposed masks and a deterministic refinement.
 - [ ] **GLP-06** [Compose the guarded planner](06-planner.md) — compare complete curves and return requested fits.
