@@ -1,10 +1,11 @@
-"""Exact matrix checks and factorization shared by fitting and filtration."""
+"""Exact matrix checks and operations shared by the reference routines."""
 
 from collections.abc import Sequence
 from fractions import Fraction
 
 
-def _matrix(rows, name):
+def exact_matrix(rows, name):
+    """Validate a nonempty rectangular matrix and freeze its entries as Fractions."""
     if not isinstance(rows, Sequence) or not all(
         isinstance(row, Sequence) and not isinstance(row, (str, bytes, bytearray))
         for row in rows
@@ -19,14 +20,18 @@ def _matrix(rows, name):
 
 def exact_matrices(W, H):
     """Freeze compatible weights and a symmetric moment. Factorization checks SPD."""
-    W = _matrix(W, "W")
-    H = _matrix(H, "H")
+    W = exact_matrix(W, "W")
+    H = exact_matrix(H, "H")
     d = len(W[0])
     if len(H) != d or len(H[0]) != d:
         raise ValueError(f"H must be {d}-by-{d} to match W")
     if H != tuple(zip(*H)):
         raise ValueError("H must be symmetric")
     return W, H
+
+
+def dot(left, right):
+    return sum(x * y for x, y in zip(left, right, strict=True))
 
 
 def factor_spd(H, order):
