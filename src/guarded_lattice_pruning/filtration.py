@@ -9,6 +9,10 @@ from ._linalg import exact_matrices, factor_spd
 from .geometry import coordinates, validate_groups
 
 
+class FlagUnavailable(ValueError):
+    """The exhaustive flag cannot handle this group count or column scale."""
+
+
 def _scaled_determinant(H, squared_norms, columns):
     # L has unit diagonal, so the pivots of U give the principal determinant.
     lu = factor_spd(H, columns)
@@ -44,11 +48,11 @@ def exact_flag(
     """
     groups = validate_groups(groups, len(H))
     if len(groups) > 8:
-        raise ValueError("exact_flag supports at most eight groups")
+        raise FlagUnavailable("exact_flag supports at most eight groups")
     W, H = exact_matrices(W, H)
     squared_norms = tuple(sum(x * x for x in column) for column in zip(*W))
     if 0 in squared_norms:
-        raise ValueError("exact_flag requires nonzero weight columns")
+        raise FlagUnavailable("exact_flag requires nonzero weight columns")
 
     minima = [Fraction(1)]
     witnesses = [()]
