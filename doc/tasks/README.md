@@ -71,7 +71,8 @@ Read the [PyTorch plan, memory limits and tests](gpu/README.md) alongside each a
 
 - [x] **GPU-01** [Estimate optimizer memory before allocation](gpu/01-memory.md) — Plan tiles and refuse oversized workloads without importing PyTorch.
   - `test_gpu_memory.py` passed all 16 tests, including the FP64 and FP32 desktop sizes, one-byte shortfalls, tile reduction, resident inputs and streamed fits. Full `unittest` discovery passed all 161 tests with no skips. Standard-library estimates only. No PyTorch or CUDA execution.
-- [ ] **GPU-02** [Review the optional PyTorch and CUDA environment](gpu/02-profile.md) — Check artifacts and driver compatibility separately from CPU approval.
+- [x] **GPU-02** [Review the optional PyTorch and CUDA environment](gpu/02-profile.md) — Check artifacts and driver compatibility separately from CPU approval.
+  - `test_gpu_profile.py` passed all 17 tests. Full `unittest` discovery passed all 191 tests with no skips. The [environment review](../results/gpu-02/README.md) holds both targets. CPU lacks a verified PyTorch installation and CUDA also lacks a reviewed device, driver and runtime. Standard-library checks only. No scanner, PyTorch or CUDA execution.
 - [ ] **GPU-03** [Stream calibration into a tensor moment](gpu/03-moments.md) — Accumulate valid activation rows with batched matrix products.
 - [ ] **GPU-04** [Refit one mask on the selected device](gpu/04-refit.md) — Solve the retained system and audit the reconstructed weights.
 - [ ] **GPU-05** [Batch static group sensitivity solves](gpu/05-scores.md) — Reuse one full factor and tile joint precision blocks.
