@@ -1,0 +1,42 @@
+{
+  "reviewed_on": "2027-01-02",
+  "valid_until": null,
+  "platform": "manylinux_2_28_x86_64",
+  "abi": "cp312",
+  "holds": [
+    "No torch installation or reviewed native and Python closure.",
+    "Interpreter image, bundled installer and verification roots unauthenticated.",
+    "Manual advisory checks only. No verified snapshots or approved scanner."
+  ],
+  "advisories": {},
+  "artifact_count": 3,
+  "artifacts": {
+    "python": {
+      "filename": "python3.12",
+      "version": "3.12.16",
+      "abi": "cp312",
+      "license": "PSF-2.0 and bundled notices",
+      "sha256": "ffa91f4fb142089dcfe1b2b874ce8641ef1a6f55c2505b8a81ca687ed7b8e796"
+    },
+    "glibc": {
+      "filename": "libc.so.6",
+      "version": "2.41-12+deb13u6",
+      "license": "LGPL-2.1-or-later and bundled notices",
+      "sha256": "c66a84daaeb6dc9e981282f22685037ba36914860f749c45dff6ab4273f4ffde"
+    },
+    "ensurepip": {
+      "filename": "pip-26.3-py3-none-any.whl",
+      "version": "26.3",
+      "license": "MIT and vendored notices",
+      "sha256": "1135545b8402276b7da621262ed820e7ae7421b44995203425f57052f0832585"
+    }
+  },
+  "cuda": {
+    "holds": [
+      "No visible NVIDIA device or identified target driver.",
+      "No target runtime, cuBLAS, cuSOLVER or reviewed compatibility evidence."
+    ],
+    "driver": null,
+    "compatibility": null
+  }
+}
