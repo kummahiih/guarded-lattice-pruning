@@ -1,0 +1,52 @@
+CPython 3.12.16 x86_64
+All timings in [median, min, max]. Plans in ms, one requested midpoint budget.
+d 4 n 4 static [2.462, 2.3733, 2.5383] default [4.5665, 4.4038, 5.6564] fallback False different masks 2
+d 6 n 6 static [8.4734, 7.7774, 9.629] default [18.8111, 17.6545, 87.2275] fallback False different masks 2
+d 8 n 8 static [19.618, 18.5544, 41.839] default [43.6553, 42.0227, 51.0796] fallback False different masks 1
+d 9 n 9 static [26.667, 25.9698, 29.3562] default [28.3086, 26.827, 30.9784] fallback True different masks None
+d 12 n 12 static [67.5588, 61.1569, 77.0775] default [53.4057, 52.2281, 56.6862] fallback True different masks None
+d 16 n 16 static [161.9963, 146.8801, 257.2481] default [161.4905, 144.0093, 184.806] fallback True different masks None
+d 24 n 24 static [822.9007, 756.9012, 1137.5262] default [827.7628, 776.1099, 1248.6448] fallback True different masks None
+d 16 n 8 static [96.169, 79.0908, 100.1289] default [272.7053, 260.9741, 363.8438] fallback False different masks 3
+d 24 n 8 static [312.637, 294.5789, 417.5148] default [963.0897, 862.1601, 1056.9086] fallback False different masks 4
+d 32 n 8 static [684.689, 653.0442, 706.883] default [2265.4524, 2036.7944, 2543.4517] fallback False different masks 5
+d 8 n 8 components in ms. static scores [8.5119, 8.3319, 14.0631] one curve [10.6871, 5.7576, 47.0055] one final fit [0.9057, 0.599, 1.2254] all-ranks plan [57.1543, 44.3131, 57.7951]
+flag ms [17.1706, 17.0152, 17.3432] candidate curve ms [9.4534, 7.2429, 10.4015] guard MICROseconds [44.7457, 44.0697, 45.3159]
+orders (0, 2, 6, 3, 5, 1, 7, 4) (0, 2, 3, 6, 5, 1, 7, 4) selected (0, 2, 6, 3, 5, 1, 7, 4)
+d 24 n 24 components in ms. static scores [471.8988, 375.9547, 761.6291] one curve [409.131, 345.4276, 883.9318] one final fit [19.3156, 14.4528, 26.07] all-ranks plan [1268.9417, 1002.4891, 1407.278]
+orders (0, 2, 6, 3, 13, 9, 20, 10, 1, 5, 16, 17, 7, 23, 4, 12, 14, 8, 19, 21, 11, 15, 18, 22) None selected (0, 2, 6, 3, 13, 9, 20, 10, 1, 5, 16, 17, 7, 23, 4, 12, 14, 8, 19, 21, 11, 15, 18, 22)
+d 24 n 8 components in ms. static scores [121.6265, 115.0002, 163.7177] one curve [127.6522, 109.3885, 148.3099] one final fit [14.4262, 14.0929, 14.7504] all-ranks plan [1278.993, 1062.8353, 1722.5509]
+flag ms [441.3759, 416.873, 1058.7871] candidate curve ms [131.0444, 123.9399, 141.0397] guard MICROseconds [41.7066, 40.1381, 45.0944]
+orders (1, 0, 4, 5, 2, 3, 7, 6) (0, 1, 2, 5, 4, 3, 6, 7) selected (1, 0, 4, 5, 2, 3, 7, 6)
+original microseconds/row, seven rows per loop [48.7033, 38.1146, 77.5134]
+static microseconds/row, seven rows per loop [23.0361, 19.3773, 42.214]
+two-pass microseconds/row, seven rows per loop [19.7448, 18.9899, 21.3213]
+D compact_network total ms [1.836, 1.7989, 4.5472]
+D calibration 70 rows, peak Python bytes 31104
+D calibration 700 rows, peak Python bytes 306144
+D calibration 7000 rows, peak Python bytes 3056544
+d 8 n 8 profile total seconds 0.1394
+  exact_matrices calls 29 inclusive % 8.633
+  factor_spd calls 282 inclusive % 45.758
+  _scaled_determinant calls 255 inclusive % 34.032
+  exact_flag calls 1 inclusive % 36.774
+  two_pass_guard calls 1 inclusive % 0.138
+  refit calls 27 inclusive % 62.221
+  static_order calls 1 inclusive % 23.746
+  loss_curve calls 2 inclusive % 36.638
+d 24 n 24 profile total seconds 2.7199
+  exact_matrices calls 51 inclusive % 6.336
+  factor_spd calls 50 inclusive % 55.762
+  exact_flag calls 1 inclusive % 0.01
+  refit calls 50 inclusive % 99.633
+  static_order calls 1 inclusive % 56.936
+  loss_curve calls 1 inclusive % 41.44
+d 24 n 8 profile total seconds 2.4992
+  exact_matrices calls 29 inclusive % 3.625
+  factor_spd calls 282 inclusive % 76.843
+  _scaled_determinant calls 255 inclusive % 48.435
+  exact_flag calls 1 inclusive % 48.846
+  two_pass_guard calls 1 inclusive % 0.016
+  refit calls 27 inclusive % 50.801
+  static_order calls 1 inclusive % 16.74
+  loss_curve calls 2 inclusive % 32.433
