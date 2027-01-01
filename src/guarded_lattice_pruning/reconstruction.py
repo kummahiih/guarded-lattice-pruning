@@ -3,7 +3,7 @@
 from collections.abc import Iterable, Mapping, Sequence
 from fractions import Fraction
 
-from ._linalg import dot, exact_matrices, factor_spd
+from ._linalg import dot, exact_matrices, factor_spd, solve
 
 
 def _partition(d, deleted):
@@ -18,17 +18,6 @@ def _partition(d, deleted):
         removed.add(i)
     retained = tuple(i for i in range(d) if i not in removed)
     return retained, tuple(sorted(removed))
-
-
-def _solve(lu, rhs):
-    """Solve the leading block of size len(rhs) by forward and back substitution."""
-    n = len(rhs)
-    for i in range(n):
-        rhs[i] -= sum(lu[i][j] * rhs[j] for j in range(i))
-    for i in reversed(range(n)):
-        rhs[i] -= sum(lu[i][j] * rhs[j] for j in range(i + 1, n))
-        rhs[i] /= lu[i][i]
-    return tuple(rhs)
 
 
 def refit(
@@ -50,8 +39,7 @@ def refit(
     fitted = []
     loss = Fraction(0)
     for row in W:
-        rhs = [dot(H[i], row) for i in retained]
-        compact = _solve(lu, rhs)
+        compact = solve(lu, (dot(H[i], row) for i in retained))
         fitted.append(compact)
 
         # Subtract the zero-padded fit and measure its error in the original H.
