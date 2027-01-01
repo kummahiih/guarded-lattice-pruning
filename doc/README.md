@@ -4,7 +4,9 @@
 
 Proposed library by Pauli Rikula • Apache License 2.0 • `guarded_lattice_pruning`
 
-These plans are open for review. Implementation and simulation are on hold. The pseudocode describes proposed interfaces and algorithms. Cost estimates are analytical. Historical numbers come from the [published evidence](01-evidence.md).
+For the next unit-testable step, use the [MVP task queue on main](https://github.com/kummahiih/guarded-lattice-pruning/tree/main/doc/tasks) and [repository instructions](https://github.com/kummahiih/guarded-lattice-pruning/blob/main/AGENTS.md). The queue is the single progress record across threads.
+
+These design plans describe proposed interfaces and algorithms. Cost estimates are analytical. Historical numbers come from the [published evidence](01-evidence.md). The plans alone do not start implementation or simulations.
 
 > **Recommendation.** Build a reliable structured refitting library with a separately measurable lattice experiment. Start with dense feed-forward layers, a static sensitivity path and an optional second order. Require the rank-by-rank guard to earn every departure from the baseline. Give users a sensitivity-only mode that avoids lattice work.
 
