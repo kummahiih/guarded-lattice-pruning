@@ -1,0 +1,75 @@
+Run 1
+D original MSE 0
+D static MSE 23/7
+D two-pass MSE 38/63
+E original MSE 0
+E static MSE 103/56
+E two-pass MSE 10/7
+CPython 3.12.16 Linux 6.18.64 x86_64
+Preparation ms (median min max), then refits sweeps flags determinants
+width/groups 8 8 requested (4,) realized (4,) retained (4,) global fallback None
+direct 16.685 16.455 16.927 18 0 0 0
+shared 3.792 3.720 3.869 1 1 0 0
+global 20.151 20.076 20.411 1 2 1 255
+greedy 38.640 38.277 39.476 37 2 0 0
+window 8.326 8.042 8.537 1 2 2 30
+swap 7.057 6.961 7.088 1 2 0 0
+width/groups 24 8 requested (4,) realized (4,) retained (12,) global fallback None
+direct 328.241 264.405 597.583 18 0 0 0
+shared 81.326 67.566 86.589 1 1 0 0
+global 556.156 504.151 595.112 1 2 1 255
+greedy 723.048 644.870 798.996 37 2 0 0
+window 148.668 146.851 407.523 1 2 2 30
+swap 132.849 131.058 142.794 1 2 0 0
+width/groups 24 24 requested (12,) realized (12,) retained (12,) global fallback exact_flag supports at most eight groups
+direct 786.429 735.260 884.768 50 0 0 0
+shared 83.209 83.158 84.220 1 1 0 0
+global 91.333 77.952 102.349 1 1 1 0
+greedy 4992.281 4878.361 5394.197 301 2 0 0
+window 155.726 154.191 157.115 1 2 6 90
+swap 131.118 122.207 175.068 1 2 0 0
+Network preparation ms and forward us/row (median min max)
+D original 0.705 0.630 0.716 30.626 30.466 30.737
+D static 0.628 0.594 0.640 15.094 14.859 17.804
+D two-pass 0.840 0.836 0.869 15.424 14.929 16.074
+E original 3.866 2.013 4.103 118.208 111.244 146.988
+E static 3.885 3.885 4.140 50.880 46.821 52.109
+E two-pass 4.705 4.309 4.744 39.943 39.186 46.759
+
+Run 2
+D original MSE 0
+D static MSE 23/7
+D two-pass MSE 38/63
+E original MSE 0
+E static MSE 103/56
+E two-pass MSE 10/7
+CPython 3.12.16 Linux 6.18.64 x86_64
+Preparation ms (median min max), then refits sweeps flags determinants
+width/groups 8 8 requested (4,) realized (4,) retained (4,) global fallback None
+direct 43.525 40.567 44.534 18 0 0 0
+shared 8.259 6.731 9.375 1 1 0 0
+global 23.402 15.374 57.667 1 2 1 255
+greedy 40.416 38.037 41.742 37 2 0 0
+window 6.873 6.760 6.914 1 2 2 30
+swap 7.411 7.099 8.431 1 2 0 0
+width/groups 24 8 requested (4,) realized (4,) retained (12,) global fallback None
+direct 350.321 266.364 479.646 18 0 0 0
+shared 56.592 53.897 68.940 1 1 0 0
+global 485.902 452.345 493.646 1 2 1 255
+greedy 655.427 650.066 680.150 37 2 0 0
+window 179.644 151.076 204.245 1 2 2 30
+swap 141.530 113.198 238.160 1 2 0 0
+width/groups 24 24 requested (12,) realized (12,) retained (12,) global fallback exact_flag supports at most eight groups
+direct 832.736 783.403 943.528 50 0 0 0
+shared 92.935 81.658 186.232 1 1 0 0
+global 91.612 90.787 137.427 1 1 1 0
+greedy 6778.378 6030.748 7720.858 301 2 0 0
+window 169.439 168.611 213.548 1 2 6 90
+swap 162.149 140.640 164.073 1 2 0 0
+Network preparation ms and forward us/row (median min max)
+D original 0.811 0.806 0.835 39.061 37.199 43.414
+D static 0.791 0.785 0.805 24.886 19.776 30.491
+D two-pass 1.052 1.041 1.233 20.419 18.949 20.830
+E original 2.671 2.616 2.864 77.889 73.401 77.933
+E static 2.426 2.387 2.471 37.954 35.524 45.832
+E two-pass 6.053 4.987 13.338 114.400 79.234 214.138

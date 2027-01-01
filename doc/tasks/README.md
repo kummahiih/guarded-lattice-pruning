@@ -43,7 +43,8 @@ Each link is a self-contained assignment when read with the shared contract belo
   - `test_streaming_moment.py` passed all 6 tests. D and E matched exact moments, plans and compact outputs for lists, generators, uneven partitions and repeated rows. A one-shot iterator with a reused activation buffer verified row-by-row processing. Full `unittest` discovery passed all 134 tests with no skips.
 - [x] **GLP-14** [Generate a conditional window order](14-conditional-windows.md) — Construct restricted lattice candidates above eight groups.
   - `test_conditional_windows.py` passed all 11 tests, including 368 exact determinant ratio checks, both G examples and zero-scale fallbacks. On F, three-group windows gave rank-two losses of 38/9 with two-pass and 23 with the segment guard. Full `unittest` discovery passed all 145 tests with no skips.
-- [ ] **GLP-15** [Measure the optimized reference paths](15-comparison-report.md) — Record matched quality, preparation costs and fallback behavior.
+- [x] **GLP-15** [Measure the optimized reference paths](15-comparison-report.md) — Record matched quality, preparation costs and fallback behavior.
+  - `test_reference_metrics.py` passed all 13 tests. Full `unittest` discovery passed all 174 tests with no skips. The [matched comparison and CPU profile](../results/optimized-reference/README.md) verified direct parity on 12 fixed cases. Shared static used one midpoint refit versus 18, 18 and 50 direct refits. The global default fell back to static on F and at 24 groups.
 
 ### Local preflight and evaluation
 
