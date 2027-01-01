@@ -1,0 +1,246 @@
+"""Plan one optimizer stage in integer bytes, without querying a device.
+
+For example, assume 9 GiB free on a desktop GPU after loading H and W.
+Leave 1 GiB free and allow 256 MiB for solver scratch.
+
+>>> policy = MemoryPolicy(free_gpu_bytes=9 << 30, device_reserve_bytes=1 << 30,
+...                       solver_bytes=256 << 20)
+>>> plan = estimate_workspace("scores", 12288, 4096, policy=policy,
+...                           resident_inputs=("moment", "weights"), group_width=8)
+>>> plan.accepted, plan.rhs_width, plan.reasons
+(True, 256, ())
+"""
+
+from collections.abc import Iterable, Mapping
+from types import MappingProxyType
+from typing import NamedTuple
+
+from .planner import _requested_budgets
+
+
+class MemoryPolicy(NamedTuple):
+    """Snapshot and limits in bytes. The defaults illustrate the desktop caps.
+
+    free_gpu_bytes is device-wide free space *after* resident allocations.
+    device_reserve_bytes leaves some of it for other users of the device.
+    other_model_bytes and context_bytes are already resident in this process.
+    Exclude separately declared resident inputs from other_model_bytes.
+    allocator_bytes and solver_bytes reserve additional GPU workspace.
+    Include other host and temporary storage in the respective workspace fields.
+    """
+
+    free_gpu_bytes: int
+    gpu_cap_bytes: int = 10 << 30
+    host_cap_bytes: int = 20 << 30
+    temp_cap_bytes: int = 100 << 30
+    device_reserve_bytes: int = 0
+    other_model_bytes: int = 0
+    context_bytes: int = 0
+    allocator_bytes: int = 0
+    solver_bytes: int = 0
+    host_workspace_bytes: int = 0
+    temp_workspace_bytes: int = 0
+
+    @property
+    def usable_free_bytes(self):
+        return max(0, self.free_gpu_bytes - self.device_reserve_bytes)
+
+
+class MemoryPlan(NamedTuple):
+    """Itemized peak bytes at the chosen tile, or the minimum tile on failure."""
+
+    stage: str
+    inputs: int
+    outputs: int
+    precision: str
+    group_width: int
+    chunk_rows: int
+    rhs_width: int
+    budgets: tuple[int, ...]
+    retention: str
+    assumptions: tuple[str, ...]
+    policy: MemoryPolicy
+    resident_gpu: Mapping[str, int]
+    additional_gpu: Mapping[str, int]
+    host: Mapping[str, int]
+    temp_bytes: int
+
+    @property
+    def additional_gpu_bytes(self):
+        return sum(self.additional_gpu.values())
+
+    @property
+    def total_gpu_bytes(self):
+        return sum(self.resident_gpu.values()) + self.additional_gpu_bytes
+
+    @property
+    def host_bytes(self):
+        return sum(self.host.values())
+
+    @property
+    def reasons(self) -> tuple[str, ...]:
+        checks = (
+            ("GPU process cap", self.total_gpu_bytes, self.policy.gpu_cap_bytes),
+            ("device free after reserve", self.additional_gpu_bytes,
+             self.policy.usable_free_bytes),
+            ("host cap", self.host_bytes, self.policy.host_cap_bytes),
+            ("temporary disk cap", self.temp_bytes, self.policy.temp_cap_bytes),
+        )
+        return tuple(
+            f"{name} exceeded by {used - limit} byte{'s' if used - limit != 1 else ''}"
+            for name, used, limit in checks if used > limit
+        )
+
+    @property
+    def accepted(self):
+        return not self.reasons
+
+
+def _check_integer(name, value, minimum):
+    if type(value) is not int:
+        raise TypeError(f"{name} must be an integer")
+    if value < minimum:
+        raise ValueError(f"{name} must be at least {minimum}")
+
+
+def _fit_width(width, limit, fixed, per_unit):
+    """Bound a tile by one memory pool, allowing for fixed costs alone to fail."""
+    available = limit - sum(fixed.values())
+    if available < 0:
+        return 0
+    if not per_unit:
+        return width
+    return min(width, available // sum(per_unit.values()))
+
+
+def estimate_workspace(
+    stage: str,
+    inputs: int,
+    outputs: int,
+    *,
+    policy: MemoryPolicy,
+    precision: str = "fp64",
+    group_width: int = 1,
+    rows: int | None = None,
+    chunk_rows: int = 256,
+    rhs_width: int = 256,
+    resident_inputs: Iterable[str] = (),
+    budgets: Iterable[int] = (),
+    retention: str = "retain",
+) -> MemoryPlan:
+    """Choose the largest legal tile up to the requested width for one layer.
+
+    * moment stages a host chunk in the target precision with a byte mask.
+      The device selects valid rows into a second buffer and updates H in place.
+      Omit rows for an unknown stream length.
+    * scores solves for whole groups of identity columns at a time.
+    * curve and refit gather one order and tile the output rows. Allow full
+      square work buffers even for a small retained system. Indices are int64.
+    * refit retains distinct compact weight matrices on the GPU, or streams
+      one at a time through host RAM to temporary disk with retention="stream".
+      Disk holds all distinct raw matrices. No files are created.
+
+    For stages using H and W, name "moment" and/or "weights" in resident_inputs
+    if already on the GPU. Otherwise budget for fresh device allocations.
+    Include any persistent host copies or unlisted overhead in policy.
+    A successful estimate does not reserve memory or guarantee allocation.
+    """
+    if stage not in ("moment", "scores", "curve", "refit"):
+        raise ValueError("unknown optimizer stage")
+    if precision not in ("fp64", "fp32"):
+        raise ValueError("precision must be 'fp64' or 'fp32'")
+    if retention not in ("retain", "stream"):
+        raise ValueError("retention must be 'retain' or 'stream'")
+    if not isinstance(policy, MemoryPolicy):
+        raise TypeError("policy must be a MemoryPolicy")
+    for name, value in policy._asdict().items():
+        _check_integer(name, value, 0)
+    for name, value in (
+        ("inputs", inputs), ("outputs", outputs), ("group_width", group_width),
+        ("chunk_rows", chunk_rows), ("rhs_width", rhs_width),
+    ):
+        _check_integer(name, value, 1)
+    if rows is not None:
+        _check_integer("rows", rows, 1)
+    if inputs % group_width:
+        raise ValueError("group_width must divide inputs")
+    groups = inputs // group_width
+    requested = tuple(_requested_budgets(budgets, groups))
+    if stage != "refit" and (requested or retention == "stream"):
+        raise ValueError("only refit produces requested fits")
+
+    size = 8 if precision == "fp64" else 4
+    column = inputs * size
+    square = inputs * column
+    resident = {"other_model": policy.other_model_bytes, "context": policy.context_bytes}
+    gpu = {"allocator": policy.allocator_bytes, "solver": policy.solver_bytes}
+    host = {"workspace": policy.host_workspace_bytes}
+    temp = policy.temp_workspace_bytes
+    new_inputs = {}
+    if stage != "moment":
+        new_inputs = {"moment": square, "weights": outputs * column}
+        gpu.update(factor=square, indices=8 * inputs)
+        host["indices"] = 8 * inputs
+    for name in resident_inputs:
+        if name not in new_inputs:
+            raise ValueError(f"unavailable or duplicate resident input {name!r}")
+        resident[name] = new_inputs.pop(name)
+    gpu.update(new_inputs)
+
+    # Each stage has just one variable tile dimension. Count fixed storage
+    # once and express each tile buffer in bytes per row or RHS column.
+    multiple = 1
+    host_unit = {}
+    if stage == "moment":
+        assumptions = ("One masked chunk at target precision, all rows valid, in-place H.",)
+        width = chunk_rows if rows is None else min(rows, chunk_rows)
+        gpu["moment"] = square
+        host_unit = {"activations": column, "mask": 1}
+        gpu_unit = {**host_unit, "valid_rows": column, "row_indices": 8}
+    elif stage == "scores":
+        assumptions = ("One full factor with whole groups of identity columns per tile.",)
+        multiple = group_width
+        width = min(inputs, rhs_width)
+        if width < multiple:
+            raise ValueError("rhs_width must fit at least one group")
+        gpu["scores"] = host["scores"] = groups * size
+        # t/g blocks of shape (g, g) take t*g elements in total.
+        gpu_unit = {
+            "identity": column, "solution": column,
+            "blocks": group_width * size, "block_factors": group_width * size,
+            "gathered_weights": outputs * size, "block_solutions": outputs * size,
+        }
+    else:
+        assumptions = ("One order, full gathered moment and factor, tiled output rows.",)
+        width = min(outputs, rhs_width)
+        gpu["gathered_moment"] = square
+        gpu_unit = {"gathered_weights": column, "transformed": column}
+        if stage == "curve":
+            gpu["energies"] = column
+            gpu["losses"] = host["losses"] = (groups + 1) * size
+        else:
+            gpu_unit["solution"] = column
+            total = sum(outputs * (inputs - b * group_width) * size for b in requested)
+            if retention == "stream":
+                assumptions += ("One fit on GPU and host, all distinct fits on disk.",)
+                # The smallest requested deletion count gives the largest fit.
+                kept = inputs - requested[0] * group_width if requested else 0
+                gpu["fits"] = host["fit"] = outputs * kept * size
+                temp += total
+            else:
+                assumptions += ("All distinct fits stay on GPU.",)
+                gpu["fits"] = total
+
+    headroom = min(policy.gpu_cap_bytes - sum(resident.values()), policy.usable_free_bytes)
+    width = _fit_width(width, headroom, gpu, gpu_unit)
+    width = _fit_width(width, policy.host_cap_bytes, host, host_unit)
+    if temp > policy.temp_cap_bytes:
+        width = 0
+    width = max(multiple, width // multiple * multiple)
+    gpu.update((name, width * amount) for name, amount in gpu_unit.items())
+    host.update((name, width * amount) for name, amount in host_unit.items())
+    return MemoryPlan(
+        stage, inputs, outputs, precision, group_width, width if stage == "moment" else 0,
+        0 if stage == "moment" else width, requested, retention, assumptions, policy,
+        MappingProxyType(resident), MappingProxyType(gpu), MappingProxyType(host), temp,
+    )
