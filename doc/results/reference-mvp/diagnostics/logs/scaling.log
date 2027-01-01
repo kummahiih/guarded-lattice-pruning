@@ -1,0 +1,16 @@
+original us per row (median, min, max) 42.68926485695244 33.22461028541771 91.9690977144845
+static us per row (median, min, max) 22.363586571373162 16.3202857147553 32.828671428433154
+two-pass us per row (median, min, max) 18.47426799992848 12.41085771419291 54.735833142850815
+static paired speed ratio vs original (median, min, max) 1.9769464564615167 1.1348022351502096 3.3091568778217937
+two-pass paired speed ratio vs original (median, min, max) 2.0503353975181784 1.5247559321579292 4.3384358700778005
+n 8 segment_guard ms median/min/max [0.032, 0.0298, 0.0338]
+n 8 two_pass_guard ms median/min/max [0.0341, 0.0293, 0.0382]
+n 768 segment_guard ms median/min/max [1.772, 1.753, 1.9459]
+n 768 two_pass_guard ms median/min/max [2.245, 2.1486, 3.1492]
+n 4096 segment_guard ms median/min/max [10.0586, 9.3532, 12.561]
+n 4096 two_pass_guard ms median/min/max [13.215, 11.2111, 15.0081]
+n 11008 segment_guard ms median/min/max [30.9851, 28.9786, 33.5402]
+n 11008 two_pass_guard ms median/min/max [44.8698, 36.7615, 112.2767]
+d 8 n 8 full refit calls 27 unique masks 17
+d 24 n 8 full refit calls 27 unique masks 19
+d 24 n 24 full refit calls 50 unique masks 48
