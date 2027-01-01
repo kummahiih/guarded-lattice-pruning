@@ -8,7 +8,8 @@ In a thread opened on this repository, say **“Implement the next task.”** In
 
 Each link is a self-contained assignment when read with the shared contract below. The first unchecked item is next. Each task builds on the checked items above it. Keep progress here so a new thread can recover it from Git. Use one thread at a time. Start the next one after the previous change reaches `main`, or name the same working branch in both threads.
 
-- [ ] **GLP-01** [Select safe segments](01-segment-guard.md) — take two orders and loss curves, return a nested order.
+- [x] **GLP-01** [Select safe segments](01-segment-guard.md) — take two orders and loss curves, return a nested order.
+  - `test_segment_guard.py` passed all 14 tests. Full `unittest` discovery passed all 14 tests with no skips.
 - [ ] **GLP-02** [Find every feasible two-order improvement](02-two-pass-guard.md) — recover the paper’s strict gain from 23 to 38/9.
 - [ ] **GLP-03** [Refit one mask exactly](03-refit.md) — compute new weights and loss for one retained column set.
 - [ ] **GLP-04** [Build a grouped sensitivity baseline](04-sensitivity.md) — produce a usable baseline order and every refitted prefix loss.
