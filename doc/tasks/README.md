@@ -68,7 +68,8 @@ Each link is a self-contained assignment when read with the shared contract belo
 
 Read the [PyTorch plan, memory limits and tests](gpu/README.md) alongside each assignment. This sequence needs GLP-12 and each preceding GPU entry. It can start before GLP-13 through GLP-25. Reuse shared numerical work as it lands. GPU-07 delivers a usable planner for supplied orders. GPU-11 and GPU-12 require measured CUDA execution. The task prompt does not authorize installing packages or fetching models.
 
-- [ ] **GPU-01** [Estimate optimizer memory before allocation](gpu/01-memory.md) — Plan tiles and refuse oversized workloads without importing PyTorch.
+- [x] **GPU-01** [Estimate optimizer memory before allocation](gpu/01-memory.md) — Plan tiles and refuse oversized workloads without importing PyTorch.
+  - `test_gpu_memory.py` passed all 16 tests, including the FP64 and FP32 desktop sizes, one-byte shortfalls, tile reduction, resident inputs and streamed fits. Full `unittest` discovery passed all 161 tests with no skips. Standard-library estimates only. No PyTorch or CUDA execution.
 - [ ] **GPU-02** [Review the optional PyTorch and CUDA environment](gpu/02-profile.md) — Check artifacts and driver compatibility separately from CPU approval.
 - [ ] **GPU-03** [Stream calibration into a tensor moment](gpu/03-moments.md) — Accumulate valid activation rows with batched matrix products.
 - [ ] **GPU-04** [Refit one mask on the selected device](gpu/04-refit.md) — Solve the retained system and audit the reconstructed weights.
