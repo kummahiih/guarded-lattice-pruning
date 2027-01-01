@@ -20,7 +20,8 @@ Each link is a self-contained assignment when read with the shared contract belo
   - `test_filtration.py` passed all 13 tests. Full `unittest` discovery passed all 61 tests with no skips.
 - [x] **GLP-06** [Compose the guarded planner](06-planner.md) — compare complete curves and return requested fits.
   - `test_plan.py` passed all 12 tests. Full `unittest` discovery passed all 73 tests with no skips.
-- [ ] **GLP-07** [Physically narrow a feed-forward network](07-compact-network.md) — calibrate on seven fixed rows, remove channels and run the smaller model.
+- [x] **GLP-07** [Physically narrow a feed-forward network](07-compact-network.md) — calibrate on seven fixed rows, remove channels and run the smaller model.
+  - `test_compact_network.py` passed all 10 tests. Full `unittest` discovery passed all 83 tests with no skips.
 
 ## Milestones
 

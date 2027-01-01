@@ -3,7 +3,7 @@
 from collections.abc import Iterable, Mapping, Sequence
 from fractions import Fraction
 
-from ._linalg import exact_matrices, factor_spd
+from ._linalg import dot, exact_matrices, factor_spd
 
 
 def _partition(d, deleted):
@@ -31,10 +31,6 @@ def _solve(lu, rhs):
     return tuple(rhs)
 
 
-def _dot(left, right):
-    return sum(x * y for x, y in zip(left, right))
-
-
 def refit(
     W: Sequence[Sequence[int | Fraction]],
     H: Sequence[Sequence[int | Fraction]],
@@ -54,7 +50,7 @@ def refit(
     fitted = []
     loss = Fraction(0)
     for row in W:
-        rhs = [_dot(H[i], row) for i in retained]
+        rhs = [dot(H[i], row) for i in retained]
         compact = _solve(lu, rhs)
         fitted.append(compact)
 
@@ -62,5 +58,5 @@ def refit(
         residual = list(row)
         for i, value in zip(retained, compact):
             residual[i] -= value
-        loss += sum(r * _dot(h, residual) for r, h in zip(residual, H))
+        loss += sum(r * dot(h, residual) for r, h in zip(residual, H))
     return retained, tuple(fitted), loss
