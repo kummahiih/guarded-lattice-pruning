@@ -4,18 +4,7 @@ from collections.abc import Sequence
 from fractions import Fraction
 from itertools import accumulate
 
-
-def _validate_order(order, n, name):
-    if any(type(label) is not int for label in order):
-        raise TypeError(f"{name} must contain integer labels")
-    error = f"{name} must be a permutation of range({n})"
-    if len(order) != n:
-        raise ValueError(error)
-    seen = bytearray(n)
-    for label in order:
-        if not 0 <= label < n or seen[label]:
-            raise ValueError(error)
-        seen[label] = 1
+from .geometry import validate_order
 
 
 def _validate_losses(losses, n, name):
@@ -44,8 +33,8 @@ def _prepare_guard(baseline, candidate, baseline_losses, candidate_losses):
         raise TypeError("orders and loss curves must be sequences")
     baseline, candidate, baseline_losses, candidate_losses = map(tuple, inputs)
     n = len(baseline)
-    _validate_order(baseline, n, "baseline")
-    _validate_order(candidate, n, "candidate")
+    validate_order(baseline, n, "baseline")
+    validate_order(candidate, n, "candidate")
     _validate_losses(baseline_losses, n, "baseline_losses")
     _validate_losses(candidate_losses, n, "candidate_losses")
 
