@@ -7,7 +7,7 @@ from typing import NamedTuple
 
 from ._linalg import exact_matrices
 from .filtration import FlagUnavailable, exact_flag
-from .geometry import coordinates, validate_groups
+from .geometry import coordinates, validate_groups, validate_order
 from .guards import _prefix_maxima, segment_guard, two_pass_guard
 from .reconstruction import refit
 from .sensitivity import shared_static_order, sweep_losses
@@ -54,16 +54,20 @@ def plan(
     groups: Sequence[Sequence[int]],
     budgets: Iterable[int],
     *,
-    candidate: str | None = "exact",
+    candidate: str | Sequence[int] | None = "exact",
     guard: str = "two_pass",
 ) -> Plan:
     """Guard all ranks and return fits for the requested counts of deleted groups.
 
     Supply integers or Fractions and a positive definite calibration moment H.
     The exact loss comparison applies only to this layer on that moment.
-    The exhaustive candidate needs at most eight groups and nonzero weight
-    columns. Otherwise the plan records a fallback reason and uses the static
-    order. Set candidate=None to skip the flag, or guard="segment" to compare
+    The default candidate="exact" needs at most eight groups and nonzero
+    weight columns. Otherwise the plan records a fallback reason and uses
+    the static order. Pass candidate=None for static refitting alone.
+
+    A permutation of group IDs supplies a challenger at any group count.
+    The planner snapshots the order and scores it on W and H without flag
+    enumeration, exposed masks or fallback. Set guard="segment" to compare
     whole segments between common masks.
 
     Static scores share one moment factorization. Each distinct order needs
@@ -78,20 +82,23 @@ def plan(
     >>> result.fits[2]
     ((2,), ((Fraction(14, 9),),), Fraction(38, 9))
     """
-    if candidate not in ("exact", None):
-        raise ValueError("candidate must be 'exact' or None")
+    use_flag = isinstance(candidate, str)
+    if use_flag and candidate != "exact":
+        raise ValueError("candidate must be 'exact', a group permutation or None")
     if guard not in ("two_pass", "segment"):
         raise ValueError("guard must be 'two_pass' or 'segment'")
 
     W, H = exact_matrices(W, H)
     groups = validate_groups(groups, len(H))
+    proposal = None
+    if candidate is not None and not use_flag:
+        proposal = validate_order(candidate, len(groups), "candidate")
     requested = _requested_budgets(budgets, len(groups))
 
     baseline, _ = shared_static_order(W, H, groups)
-    proposal = None
     exposed = ()
     fallback_reason = None
-    if candidate == "exact":
+    if use_flag:
         try:
             proposal, exposed, _ = exact_flag(W, H, groups)
         except FlagUnavailable as error:

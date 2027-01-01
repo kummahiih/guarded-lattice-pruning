@@ -1,6 +1,6 @@
 # Guarded Lattice Pruning (GLP)
 
-GLP removes hidden channels from small neural networks and refits the remaining weights by least squares. It compares a **static sensitivity** order with a **lattice** order. The guard chooses a sequence of deletions whose refitted loss is no higher than the static baseline at every budget on the same calibration data.
+GLP removes hidden channels from small neural networks and refits the remaining weights by least squares. It compares a **static sensitivity** order with a **lattice** order or an order you supply. The guard chooses a sequence of deletions whose refitted loss is no higher than the static baseline at every budget on the same calibration data.
 
 The current Python library is an exact-arithmetic research tool. You can run a physically narrower two-layer ReLU network, plan several budgets for a linear layer, or compare pruning orders. Pretrained model loading and Hugging Face export are [planned work](doc/tasks/after-mvp.md).
 
@@ -77,7 +77,7 @@ The loss here is the mean squared difference from the original output on the sev
 
 Use `plan` when you already have a consumer weight matrix `W` and an input second moment `H`. Each row of `W` corresponds to one output. For calibration inputs x, use the mean of the outer products x xᵀ without subtracting the mean. For a hidden layer, collect x **after** the activation.
 
-This [five-channel example](doc/tasks/fixtures.md#e--a-budget-where-the-lattice-beats-greedy) uses a sum of outer products, so the losses are sums of squared errors. It illustrates why the choice of budget matters.
+This [five-channel example](doc/tasks/fixtures.md#e--a-budget-where-the-lattice-beats-greedy) uses a sum of outer products, so the losses are sums of squared errors. Compare greedy and lattice orders in two calls to `plan`. Each call guards one order against the same static baseline.
 
 ```python
 from guarded_lattice_pruning import greedy_order, plan
@@ -91,25 +91,28 @@ H = (
     (0, 0, 0, 24, 32),
 )
 groups = ((0,), (1,), (2,), (3,), (4,))
-result = plan(W, H, groups, budgets=[2, 3])
-greedy, greedy_losses = greedy_order(W, H, groups)
+greedy, _ = greedy_order(W, H, groups)
+greedy_plan = plan(W, H, groups, budgets=[2, 3], candidate=greedy)
+result = plan(W, H, groups, budgets=[2, 3], candidate="exact")
 
-print("Deleted groups | Static | Greedy | Guarded")
+print("Deleted groups | Static | Guarded greedy | Guarded lattice")
 for r in (2, 3):
-    print(r, result.static_losses[r], greedy_losses[r], result.losses[r], sep=" | ")
+    print(r, result.static_losses[r], greedy_plan.losses[r], result.losses[r], sep=" | ")
 
 kept, weights, loss = result.fits[3]
 print("Kept column IDs", kept)
 ```
 
 ```text
-Deleted groups | Static | Greedy | Guarded
+Deleted groups | Static | Guarded greedy | Guarded lattice
 2 | 79/4 | 10 | 79/4
 3 | 103/4 | 335/16 | 20
 Kept column IDs (3, 4)
 ```
 
-Greedy recomputes the cheapest next deletion at each step. It wins at two deletions here. The guarded lattice order wins at three. The default guard compares the lattice order with **static** sensitivity. Greedy is a separate comparison in this example.
+Greedy recomputes the cheapest next deletion at each step. Here the guarded greedy order wins at two deletions and the guarded lattice order wins at three. Inspect `greedy_plan.candidate_losses` for the raw greedy curve and `greedy_plan.losses` for the guard’s selections.
+
+To supply your own order, pass `candidate` a sequence containing each group ID exactly once. For `compact_network`, use hidden channel IDs. The planner copies the order and recomputes every loss on its own inputs. This skips lattice enumeration even above eight groups or with zero-weight columns. The plan has `exposed_masks == ()` and `fallback_reason is None`.
 
 ### Reading a plan
 
