@@ -71,6 +71,8 @@ Prediction 19
 
 **A budget counts deletions.** With `budget=2`, the model keeps one hidden channel. The producer shrinks from 3 × 3 to 1 × 3 and the consumer from 1 × 3 to 1 × 1. That leaves four weights out of twelve, excluding biases. The returned model accepts the original three-input rows.
 
+You can pass a generator as `calibration_rows`. Both `compact_network` and `Network.calibration_moment` read the rows once. For hidden width *h*, calibration keeps the current row and its activations, a count and an *h* × *h* accumulator. The number of entries stays fixed, though the exact fractions and the count can need more bits as rows arrive.
+
 The loss here is the mean squared difference from the original output on the seven calibration rows. Try `model((0, 2, 0))[0]` on a new input. The compact model gives 5 while the original gives 7. A lower calibration loss does not guarantee better predictions on unseen data.
 
 ## Compare several pruning budgets
