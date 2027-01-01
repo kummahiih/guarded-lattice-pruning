@@ -37,7 +37,8 @@ Each link is a self-contained assignment when read with the shared contract belo
   - `test_planner_reuse.py` passed all 5 tests. Plans matched direct refits on A–F with both guards and in static-only mode. Each distinct order used one sweep. The eight-group midpoint dropped from 27 full refits to one, with zero for no requests and 255 separate flag factorizations in both cases. Full `unittest` discovery passed all 119 tests with no skips.
 - [x] **GLP-12** [Guard an externally supplied order](12-supplied-order.md) — Compare greedy or any valid order against the static baseline.
   - `test_supplied_order.py` passed all 9 tests. In F the supplied order bypassed enumeration and gave 38/9 at rank two with two-pass versus 23 with the segment guard. Default mode still fell back to static. Both guards matched the independent greedy comparisons in E and compact outputs matched padded refits at both nonzero budgets in D. Full `unittest` discovery passed all 128 tests with no skips.
-- [ ] **GLP-13** [Stream exact calibration rows](13-streaming-moment.md) — Bound moment collection memory independently of row count.
+- [x] **GLP-13** [Stream exact calibration rows](13-streaming-moment.md) — Bound moment collection memory independently of row count.
+  - `test_streaming_moment.py` passed all 6 tests. D and E matched exact moments, plans and compact outputs for lists, generators, uneven partitions and repeated rows. A one-shot iterator with a reused activation buffer verified row-by-row processing. Full `unittest` discovery passed all 134 tests with no skips.
 - [ ] **GLP-14** [Generate a conditional window order](14-conditional-windows.md) — Construct restricted lattice candidates above eight groups.
 - [ ] **GLP-15** [Measure the optimized reference paths](15-comparison-report.md) — Record matched quality, preparation costs and fallback behavior.
 

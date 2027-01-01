@@ -1,6 +1,6 @@
 """Exact two-layer ReLU networks with physically reduced hidden width."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from fractions import Fraction
 from typing import NamedTuple
 
@@ -45,14 +45,33 @@ class Network(NamedTuple):
             for weights, bias in zip(self.consumer_weights, self.consumer_bias)
         )
 
-    def calibration_moment(self, rows: _Matrix) -> tuple[tuple[Fraction, ...], ...]:
-        """Return the uncentered mean outer product of post-ReLU activations."""
-        rows = exact_matrix(rows, "calibration rows")
-        columns = tuple(zip(*(self._hidden(row) for row in rows)))
-        return tuple(
-            tuple(Fraction(dot(x, y), len(rows)) for y in columns)
-            for x in columns
-        )
+    def calibration_moment(
+        self, rows: Iterable[_Vector],
+    ) -> tuple[tuple[Fraction, ...], ...]:
+        """Return the uncentered mean outer product of post-ReLU activations.
+
+        One pass needs the current input and activations, a row count and
+        O(width²) accumulator entries. The count and exact numerators and
+        denominators can grow in bit length as more rows arrive.
+        """
+        width = len(self.producer_weights)
+        totals = [[0] * width for _ in range(width)]
+        count = 0
+        for row in rows:
+            inputs, = exact_matrix((row,), "calibration rows")
+            hidden = self._hidden(inputs)
+            for i, x in enumerate(hidden):
+                for j in range(i + 1):
+                    totals[i][j] += x * hidden[j]
+            count += 1
+        if not count:
+            raise ValueError("calibration rows must be nonempty")
+
+        # Normalize each distinct entry once and mirror the lower triangle.
+        for i in range(width):
+            for j in range(i + 1):
+                totals[i][j] = totals[j][i] = Fraction(totals[i][j], count)
+        return tuple(map(tuple, totals))
 
 
 def compact_network(
@@ -60,7 +79,7 @@ def compact_network(
     producer_bias: _Vector,
     consumer_weights: _Matrix,
     consumer_bias: _Vector,
-    calibration_rows: _Matrix,
+    calibration_rows: Iterable[_Vector],
     budget: int,
     *,
     candidate: str | Sequence[int] | None = "exact",
@@ -68,8 +87,9 @@ def compact_network(
 ) -> tuple[Network, Plan]:
     """Delete hidden channels and return the reduced network and its plan.
 
-    Use integers or Fractions. The hidden moment must be positive definite
-    and at least one channel must survive. Pass a permutation of hidden
+    Supply a nonempty iterable of calibration rows of integers or Fractions.
+    It is consumed once. The hidden moment must be positive definite and
+    at least one channel must survive. Pass a permutation of hidden
     channel IDs as candidate to guard it against static sensitivity, or
     candidate=None for static refitting alone. Loss measures output fidelity
     on these rows only. Task performance and latency require separate evaluation.
