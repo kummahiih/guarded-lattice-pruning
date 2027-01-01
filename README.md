@@ -116,6 +116,7 @@ Greedy recomputes the cheapest next deletion at each step. It wins at two deleti
 - `result.order[:r]` gives the first r deleted group IDs. Larger budgets keep all earlier deletions. The weights can be refitted separately at each budget.
 - `result.losses[r]` gives the selected loss at every rank from zero to complete deletion. `result.fits[r]` is available only for requested budgets and contains retained column IDs, compact weight rows and loss. Supply inputs in the retained column order and keep the original output bias.
 - `candidate=None` requests static refitting alone. `guard="segment"` compares whole spans between shared deletion sets. The default `guard="two_pass"` can switch between the two orders inside a span while preserving nested deletions.
+- `shared_static_order(W, H, groups)` returns the deletion order and each group's score in group ID order. It factors `H` once. For comparison, `static_order` refits the layer separately for each group.
 - `sweep_losses(W, H, groups, order)` scores every prefix of an order without constructing fitted weights. Use `refit(W, H, deleted)` for a single mask, where `deleted` contains original column IDs.
 
 ### Input rules and limits

@@ -46,3 +46,15 @@ def factor_spd(H, order):
             for j in range(k + 1, len(lu)):
                 lu[i][j] -= lu[i][k] * pivot_row[j]
     return lu
+
+
+def solve(lu, rhs):
+    """Solve the leading block matching the number of entries in rhs."""
+    rhs = list(rhs)
+    n = len(rhs)
+    for i in range(n):
+        rhs[i] -= sum(lu[i][j] * rhs[j] for j in range(i))
+    for i in reversed(range(n)):
+        rhs[i] -= sum(lu[i][j] * rhs[j] for j in range(i + 1, n))
+        rhs[i] /= lu[i][i]
+    return tuple(rhs)

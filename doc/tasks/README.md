@@ -31,7 +31,8 @@ Each link is a self-contained assignment when read with the shared contract belo
   - `test_greedy.py` passed all 9 tests, including all 15 direct refits in E. Greedy beat the lattice at rank two (10 vs 79/4) and lost at rank three (335/16 vs 20). Full `unittest` discovery passed all 92 tests with no skips.
 - [x] **GLP-09** [Score an order with reverse elimination](09-reverse-sweep.md) — Compute the full loss curve in one sweep.
   - `test_reverse_sweep.py` passed all 11 tests. Every rank matched direct refits for all 6 A orders, all 24 orders of each sign of C, both grouped C orders, E and multiple outputs. Instrumentation on A confirmed one descending pass and zero refits. Full `unittest` discovery passed all 103 tests with no skips.
-- [ ] **GLP-10** [Reuse one moment factor for group scores](10-shared-scores.md) — Score all groups without reconstructing each deletion.
+- [x] **GLP-10** [Reuse one moment factor for group scores](10-shared-scores.md) — Score all groups without reconstructing each deletion.
+  - `test_shared_scores.py` passed all 11 tests. Scores and orders matched direct deletion, including both signs of C and nine groups in F. Two pairs with two outputs used one moment factorization, four column solves, two block factorizations, four block solves and zero refits. Full `unittest` discovery passed all 114 tests with no skips.
 - [ ] **GLP-11** [Use shared scores and sweeps in the planner](11-planner-reuse.md) — Reserve coefficient reconstruction for requested budgets.
 - [ ] **GLP-12** [Guard an externally supplied order](12-supplied-order.md) — Compare greedy or any valid order against the static baseline.
 - [ ] **GLP-13** [Stream exact calibration rows](13-streaming-moment.md) — Bound moment collection memory independently of row count.
