@@ -150,6 +150,36 @@ Ties follow original group IDs. A zero-weight column keeps its window in static 
 | Budgets | `plan` permits zero through all groups deleted. `compact_network` uses one group per hidden channel and must retain at least one channel. |
 | Exact lattice search | With more than eight groups or a zero weight column, the default planner falls back to static sensitivity. Inspect `result.fallback_reason`. Exact rational computation can be expensive even with few wide groups. |
 
+## Verify a local artifact inventory
+
+Use a separate staging directory, manifest and license review for each model or dataset. Obtain the manifest’s SHA-256 from an independent review of the exact source revision and allowed files. Computing a digest from the staged download cannot establish approval.
+
+```python
+from guarded_lattice_pruning.artifact_manifest import verify_artifact_manifest
+
+snapshot = verify_artifact_manifest(
+    staging_directory, reviewed_manifest_path, kind="model", trusted_sha256=reviewed_pin,
+)
+print(snapshot.source, snapshot.revision, snapshot.manifest_sha256, snapshot.total_bytes)
+```
+
+Keep the manifest outside the staging directory. Both paths need trusted parents. Keep the staging tree immutable throughout verification and subsequent use. Concurrent changes can invalidate the checks. The validator raises `ValueError` on any mismatch and returns the complete, path-sorted inventory only on success.
+
+The pin covers the exact UTF-8 JSON bytes (at most 64 KiB, three levels, unique keys). The object has these fields.
+
+| Field | Required value |
+|---|---|
+| `kind`, `source`, `revision` | `model` or `dataset` matching the caller, `owner/repository`, and the full 40-digit lowercase hexadecimal commit ID |
+| `license`, `license_review` | License and a reference to the review authorizing this particular use |
+| `limits` | Positive integers `max_files` (up to 64), `max_file_bytes` and `max_total_bytes` (each up to 512 MiB). Each model metadata file is also limited to 16 MiB. |
+| `files` | Nonempty array of objects with `path`, `role`, `size_bytes` and lowercase hexadecimal `sha256` |
+
+Use relative paths of up to 240 ASCII characters and eight components separated by `/`. Directory names use letters, digits, underscores and hyphens. The inventory includes only regular files and their parent directories. Links, case aliases and extra entries fail verification.
+
+Model roles allow stock `weights` (`model.safetensors` or numbered shards), `index`, `config` and `tokenizer` files. Dataset roles allow `corpus`, `queries` and `qrels` in JSONL or TSV files. The [filename rules](src/guarded_lattice_pruning/artifact_manifest.py) apply before any payload is read.
+
+This verifies inventory and bytes only. Before loading anything, separately review rights and validate metadata, tokenizer contents, tensor headers, keys, shapes, dtypes and offsets against the [admission policy](doc/11-threat-model.md#hugging-face-model-admission-policy).
+
 ## Run the tests
 
 From the repository root on Linux or macOS, run the standard-library suite.
@@ -159,6 +189,8 @@ PYTHONPATH=src python3 -B -S -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
 On Windows, set `$env:PYTHONPATH` as above and run `py -3 -B -S -m unittest discover -s tests -p 'test_*.py' -v`.
+
+The manifest tests need permission to create hard links and symbolic links in a temporary directory.
 
 ## Research and development
 
