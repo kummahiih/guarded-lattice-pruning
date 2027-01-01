@@ -116,6 +116,22 @@ Greedy recomputes the cheapest next deletion at each step. Here the guarded gree
 
 To supply your own order, pass `candidate` a sequence containing each group ID exactly once. For `compact_network`, use hidden channel IDs. The planner copies the order and recomputes every loss on its own inputs. This skips lattice enumeration even above eight groups or with zero-weight columns. The plan has `exposed_masks == ()` and `fallback_reason is None`.
 
+### Compare a conditional window order
+
+You can search disjoint windows of the static order even when the layer has more than eight groups. Try this with the same five groups as above.
+
+```python
+from guarded_lattice_pruning import window_order
+
+order, fallback_windows = window_order(W, H, groups, window_size=2)
+window_plan = plan(W, H, groups, budgets=[2, 3], candidate=order)
+print(window_plan.static_losses[3], window_plan.losses[3])  # 103/4 20
+```
+
+Choose a `window_size` of 1–8 whole groups. Here the second window changes from `(3, 2)` to `(2, 3)` after conditioning on deletions `(0, 1)`. The final group stays in place. The search is exact within each window only. The guard compares both orders on the full layer.
+
+Ties follow original group IDs. A zero-weight column keeps its window in static order. `fallback_windows` lists those window indices starting at zero.
+
 ### Reading a plan
 
 - `result.order[:r]` gives the first r deleted group IDs. Larger budgets keep all earlier deletions. The weights can be refitted separately at each budget.

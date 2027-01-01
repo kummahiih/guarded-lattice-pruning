@@ -1,4 +1,4 @@
-"""Exhaustive exact filtration for small groups of input coordinates."""
+"""Exact flags for small layers and conditional windows of a static order."""
 
 from collections.abc import Sequence
 from fractions import Fraction
@@ -7,6 +7,10 @@ from math import prod
 
 from ._linalg import exact_matrices, factor_spd
 from .geometry import coordinates, validate_groups
+from .sensitivity import _eliminate_last, shared_static_order
+
+
+_MAX_GROUPS = 8
 
 
 class FlagUnavailable(ValueError):
@@ -47,7 +51,7 @@ def exact_flag(
     the order is only a refinement and need not minimize the determinant.
     """
     groups = validate_groups(groups, len(H))
-    if len(groups) > 8:
+    if len(groups) > _MAX_GROUPS:
         raise FlagUnavailable("exact_flag supports at most eight groups")
     W, H = exact_matrices(W, H)
     squared_norms = tuple(sum(x * x for x in column) for column in zip(*W))
@@ -74,3 +78,60 @@ def exact_flag(
             raise ValueError("exposed masks must be strictly nested")
         order.extend(sorted(current - previous))
     return tuple(order), exposed, tuple(minima)
+
+
+def window_order(
+    W: Sequence[Sequence[int | Fraction]],
+    H: Sequence[Sequence[int | Fraction]],
+    groups: Sequence[Sequence[int]],
+    window_size: int,
+) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    """Return a conditional deletion order and zero-based fallback window indices.
+
+    Split the static order into disjoint windows of 1–8 groups, including
+    any shorter final window. Each local flag conditions on all earlier
+    windows and uses the original weight columns. A zero column keeps its
+    entire window in static order.
+
+    The refinements are exact only within their windows. Pass the order to
+    plan as candidate to compare full-layer losses against the static order.
+    """
+    if type(window_size) is not int:
+        raise TypeError("window_size must be an integer")
+    if not 1 <= window_size <= _MAX_GROUPS:
+        raise ValueError(f"window_size must be between 1 and {_MAX_GROUPS}")
+
+    W, H = exact_matrices(W, H)
+    groups = validate_groups(groups, len(H))
+    static, _ = shared_static_order(W, H, groups)
+    width = len(groups[0])
+
+    # Store the next static coordinate last so the reverse sweep's Schur
+    # update eliminates coordinates in forward static order.
+    perm = coordinates(groups, static)[::-1]
+    position = {column: i for i, column in enumerate(perm)}
+    residual = [[H[i][j] for j in perm] for i in perm]
+    order, fallbacks = [], []
+    for number, start in enumerate(range(0, len(groups), window_size)):
+        window = static[start:start + window_size]
+        # Local labels must break ties by original ID, even on a flat edge.
+        labels = sorted(window)
+        columns = coordinates(groups, labels)
+        indices = tuple(position[i] for i in columns)
+        local_H = tuple(tuple(residual[i][j] for j in indices) for i in indices)
+        local_W = tuple(tuple(row[i] for i in columns) for row in W)
+        local_groups = tuple(range(i, i + width) for i in range(0, len(columns), width))
+        try:
+            local_order, _, _ = exact_flag(local_W, local_H, local_groups)
+        except FlagUnavailable:
+            # The window size is capped, so only a zero scale is unavailable.
+            order.extend(window)
+            fallbacks.append(number)
+        else:
+            order.extend(labels[i] for i in local_order)
+
+        # Every refinement reaches the same deleted set at the boundary.
+        if start + window_size < len(groups):
+            for column in coordinates(groups, window):
+                _eliminate_last(residual, position[column])
+    return tuple(order), tuple(fallbacks)

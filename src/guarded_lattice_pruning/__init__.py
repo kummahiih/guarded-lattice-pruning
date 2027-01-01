@@ -1,6 +1,6 @@
 """Exact reference routines for guarded lattice pruning."""
 
-from .filtration import exact_flag
+from .filtration import exact_flag, window_order
 from .guards import segment_guard, two_pass_guard
 from .network import compact_network
 from .planner import plan
@@ -19,6 +19,7 @@ __all__ = (
     "loss_curve",
     "sweep_losses",
     "exact_flag",
+    "window_order",
     "plan",
     "compact_network",
 )
