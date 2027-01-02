@@ -4,7 +4,24 @@
   "system": "Ubuntu 26.04.1 LTS",
   "platform": "manylinux_2_28_x86_64",
   "abi": "cp314",
-  "evidence": "Contributor-reported desktop metadata, startup hook digest, torch version file and earlier GPU-03 test log. Platform and ABI describe the candidate wheel set. No wheel or host package has been authenticated.",
+  "evidence": "Contributor-reported desktop metadata, startup hook digest, torch version file, offline file checks and earlier GPU-03 test log. Platform and ABI describe the candidate wheel set. No wheel or host package has been authenticated.",
+  "reported_file_check": {
+    "revision": "002081f9831a1db1cf4b8dee10e73acec51598c7",
+    "identical_runs": 2,
+    "result": {
+      "checked": 20375,
+      "distributions": 31,
+      "inventory_errors": 0,
+      "mismatched": 0,
+      "missing": 0,
+      "native": 133,
+      "source_errors": 0,
+      "startup_errors": 0,
+      "unhashed": 0,
+      "unsafe": 0,
+      "untracked": 0
+    }
+  },
   "virtual_environment": {
     "version": "3.14.4",
     "include_system_site_packages": false,
