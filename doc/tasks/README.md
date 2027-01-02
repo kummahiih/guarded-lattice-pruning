@@ -50,7 +50,8 @@ Each link is a self-contained assignment when read with the shared contract belo
 
 - [x] **GLP-16** [Verify local artifact manifests](16-artifact-manifest.md) — Reject unexpected files and unapproved bytes without loading models.
   - `test_artifact_manifest.py` passed all 19 tests on temporary files, including separate model and dataset approvals, exact inventory, link rejection and streamed byte limits. The focused tests also passed with socket and subprocess calls blocked. Full `unittest` discovery passed all 210 tests with no skips.
-- [ ] **GLP-17** [Plan matched budgets and retrieval metrics](17-evaluation-contract.md) — Test the evaluation math before loading any model.
+- [x] **GLP-17** [Plan matched budgets and retrieval metrics](17-evaluation-contract.md) — Test the evaluation math before loading any model.
+  - `test_evaluation_contract.py` passed all 18 tests, covering all seven widths at 1,536 channels, exact ties, grouping, coalesced requests and planner isolation. A single relevant hit at rank two gave recall@10 of 1 and nDCG@10 of 1/log₂(3). Full `unittest` discovery passed all 228 tests with no skips.
 
 ### Numerical and framework profiles
 
