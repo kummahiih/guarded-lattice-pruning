@@ -63,7 +63,8 @@ Each link is a self-contained assignment when read with the shared contract belo
   - [Worker results](../results/glp-20/README.md) at `c39e612` — All 14 tests in `test_fp64_curves.py`, all 29 numerical tests and all 259 standard-library tests passed with no skips. The requested worker run used NumPy 2.3.5 for GLP-20 development only. The [GLP-18 review](../results/glp-18/README.md) remains open.
 - [x] **GLP-21** [Guard a numerical window challenger](21-numerical-guard.md) — Evaluate restricted orders on the original metric and audit stored fits.
   - [Worker results](../results/glp-21/README.md) — All 17 tests in `test_numerical_guard.py`, all 46 numerical tests and all 276 standard-library tests passed with no skips. All 160 window orders matched the exact reference. An FP32 reversal restored the full static path. The NumPy 2.3.5 run covers development only. The [GLP-18 review](../results/glp-18/README.md) remains open.
-- [ ] **GLP-22** [Review the optional CPU model environment](22-framework-profile.md) — Extend the reviewed inventory to the offline transformer stack.
+- [x] **GLP-22** [Review the optional CPU model environment](22-framework-profile.md) — Extend the reviewed inventory to the offline transformer stack.
+  - [CPU framework review](../results/glp-22/README.md) — All 18 tests in `test_framework_profile.py` and all 303 standard-library tests passed with no skips. The worker lacks the model stack. Framework execution remains on hold pending authenticated builds, a full native inventory and verified scanner and advisory coverage.
 
 ### Physical exports and pretrained evaluation
 
