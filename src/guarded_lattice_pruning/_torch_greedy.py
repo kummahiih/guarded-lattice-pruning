@@ -41,12 +41,13 @@ class _State(NamedTuple):
 
 
 def _bad_solve(matrix, solution, rhs, tolerance):
-    """Check AX = B before discarding the right hand side."""
-    scale = torch.linalg.matrix_norm(matrix, ord=math.inf)
-    scale.mul_(torch.linalg.vector_norm(solution, ord=math.inf))
-    scale.add_(torch.linalg.vector_norm(rhs, ord=math.inf))
-    error = rhs.addmm_(matrix, solution, alpha=-1).abs_().amax()
-    return ~torch.isfinite(scale) | ~torch.isfinite(error) | (error > tolerance * scale)
+    """Check each column of AX = B before discarding B."""
+    # A large, accurate output must not mask a failed smaller solve.
+    scale = torch.linalg.vector_norm(solution, ord=math.inf, dim=0)
+    scale.mul_(torch.linalg.matrix_norm(matrix, ord=math.inf))
+    scale.add_(torch.linalg.vector_norm(rhs, ord=math.inf, dim=0))
+    error = rhs.addmm_(matrix, solution, alpha=-1).abs_().amax(dim=0)
+    return (~torch.isfinite(scale) | ~torch.isfinite(error) | (error > tolerance * scale)).any()
 
 
 def _symmetric(matrix):

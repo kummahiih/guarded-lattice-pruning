@@ -169,6 +169,31 @@ class TorchGreedyTests(unittest.TestCase):
             backend.greedy_order(tensor(W_E), tensor(H_E), singletons(5), policy=POLICY)
         sweep.assert_not_called()
 
+    def test_large_output_cannot_hide_a_failed_smaller_refit(self):
+        W = tensor(((1e16, 0, 0), (0, 1, 0), (0, 0, 0)))
+        H = torch.eye(3, device=DEVICE, dtype=W.dtype)
+        originals = W.clone(), H.clone()
+        groups = singletons(3)
+        result = backend.greedy_order(W, H, groups, policy=POLICY, rebase_interval=1)
+        self.assertEqual(result.order, (2, 1, 0))
+        close(result.losses, (0.0, 0.0, 1.0, float(10**32 + 1)))
+
+        solve = backend._solve
+
+        def drop_small_output(factor, rhs):
+            solution = solve(factor, rhs)
+            if rhs.shape == (2, 3):  # Two survivors, three outputs at rank two.
+                solution[:, 1].zero_()
+            return solution
+
+        with (
+            patch.object(backend, "_solve", drop_small_output),
+            self.assertRaisesRegex(ValueError, "fresh greedy scores at rank 2"),
+        ):
+            backend.greedy_order(W, H, groups, policy=POLICY, rebase_interval=1)
+        self.assertTrue(torch.equal(W, originals[0]))
+        self.assertTrue(torch.equal(H, originals[1]))
+
     def test_score_batches_and_reads_per_decision(self):
         original = greedy._scores
         read = backend._read
