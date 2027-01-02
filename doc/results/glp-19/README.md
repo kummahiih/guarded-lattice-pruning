@@ -24,4 +24,6 @@ The contributor ran full numerical discovery from the repository root.
 PYTHONPATH=src python3 -B -m unittest discover -s tests_optional/numerical -p 'test_*.py' -v
 ```
 
-The only matching file was `test_fp64_refit.py`. The output documents one invocation. It does not show a separate focused run or establish that the desktop environment has passed the [CPU profile review](../glp-18/README.md).
+The only matching file was `test_fp64_refit.py`. The 15 names in the transcript match every test in that file. This single run counts for GLP-19 development. There was no separate focused invocation in the log.
+
+At [`98d9f0a`](https://github.com/kummahiih/guarded-lattice-pruning/commit/98d9f0a64c9020130fb7a102977fa48cde73f84a), the numerical implementation and tests were unchanged from `74349c2`. All 253 standard-library tests passed separately with site packages disabled and no skips. The [CPU profile review](../glp-18/README.md) remains open. This result grants no approval for releases or later tasks.
