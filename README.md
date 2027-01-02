@@ -285,6 +285,22 @@ python3 -m pip install -r requirements.txt
 PYTHONPATH=src python3 -B -m unittest discover -s tests_optional/numerical -p 'test_*.py' -v
 ```
 
+### Local BERT development test
+
+The [five GLP-23 tests](tests_optional/models/test_bert_adapter.py) build a tiny two-block BERT on CPU with generated weights. They narrow both feed-forward layers from 12 to 6 channels and reload the temporary Safetensors export in a fresh process. No pretrained inputs are accepted.
+
+On Linux x86-64 with Python 3.14, use a separate virtual environment to leave existing CUDA packages alone. The installation downloads Python packages. Run the tests offline.
+
+```sh
+python3 -m venv "$HOME/.venvs/glp23"
+source "$HOME/.venvs/glp23/bin/activate"
+python3 -m pip install -r requirements-bert-dev.txt
+GLP23_LOCAL_DEV=1 PYTHONPATH=src python3 -B -m unittest discover \
+  -s tests_optional/models -p 'test_bert_adapter.py' -v
+```
+
+`GLP23_LOCAL_DEV=1` applies only to this generated fixture. It keeps the offline and file checks active. A development run leaves [GLP-22](doc/results/glp-22/README.md) and formal GLP-23 acceptance open. Omit the flag for the reviewed run. Supplying the flag together with a review profile or inventory is an error.
+
 ## Research and development
 
 - [Validation report](doc/results/reference-mvp/README.md) and [reproduction instructions](doc/results/reference-mvp/diagnostics/README.md) cover the small executable networks, archived MNIST replay and CPU measurements.

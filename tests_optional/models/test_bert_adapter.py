@@ -1,7 +1,7 @@
-"""Two-block CPU BERT fixture. Run inside the approved GLP-22 offline profile.
+"""Two-block CPU BERT fixture with synthetic inputs and weights only.
 
-The launcher supplies paths to its reviewed record and independent inventory
-in GLP_FRAMEWORK_PROFILE and GLP_FRAMEWORK_INVENTORY, plus OS network denial.
+The default run needs the GLP-22 profile and inventory plus OS network denial.
+GLP23_LOCAL_DEV=1 opts into desktop development for this fixture alone.
 """
 
 from contextlib import ExitStack
@@ -29,11 +29,20 @@ EXAMPLES = ([[14, 15, 16, 17], [18, 19, 0, 0]], [[20, 21, 22, 23, 24]])
 
 def _environment(home):
     return dict(_RUNTIME["environment"], HOME=home, HF_HOME=str(Path(home) / "hub"),
-                OMP_NUM_THREADS="1", MKL_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")
+                CUDA_VISIBLE_DEVICES="", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1",
+                OPENBLAS_NUM_THREADS="1")
 
 
-def setUpModule():
-    global torch, BertConfig, BertModel, narrow_bert, save_bert
+def _check_launch():
+    # This exception belongs only to the generated fixture. Never change the
+    # framework review or pass the development flag to the stock reload process.
+    if os.environ.get("GLP23_LOCAL_DEV") == "1":
+        if "GLP_FRAMEWORK_PROFILE" in os.environ or "GLP_FRAMEWORK_INVENTORY" in os.environ:
+            raise RuntimeError("Run desktop development separately from a GLP-22 review")
+        print("GLP-23 local development only (synthetic CPU BERT, no formal acceptance)",
+              file=sys.stderr)
+        return
+
     record = Path(__file__).resolve().parents[2] / "doc/results/glp-22/profile.json"
     profile = Path(os.environ.get("GLP_FRAMEWORK_PROFILE", record))
     observed = os.environ.get("GLP_FRAMEWORK_INVENTORY")
@@ -42,6 +51,10 @@ def setUpModule():
     if review.holds:
         raise RuntimeError(f"GLP-22 framework hold: {review.holds[0]}")
 
+
+def setUpModule():
+    global torch, BertConfig, BertModel, narrow_bert, save_bert
+    _check_launch()
     home = unittest.enterModuleContext(TemporaryDirectory())
     unittest.enterModuleContext(patch.dict(os.environ, _environment(home), clear=True))
     for target in ("socket.socket.connect", "socket.socket.sendto", "socket.getaddrinfo"):
@@ -60,7 +73,7 @@ def _batch(rows):
 
 def _fixture():
     with torch.random.fork_rng(devices=[]), torch.no_grad():
-        torch.manual_seed(23)
+        torch.random.default_generator.manual_seed(23)
         model = BertModel(BertConfig(**SIZES, attn_implementation="eager"))
         for i, layer in enumerate(model.encoder.layer):
             # Zero biases would make a missing slice or copy invisible.
