@@ -241,6 +241,46 @@ class WorkspaceTests(unittest.TestCase):
                 self.assertNotIn("identity", buffers)
                 self.assertNotIn("blocks", buffers)
 
+    def test_greedy_dense_rebuild_and_joint_tile_charge_inputs_once(self):
+        # Six squares, five weight matrices, two index vectors and four
+        # scores, including the original H and W. Each tile column adds two
+        # block columns and two weight columns. Only whole pairs fit.
+        fixed = (6 * 64 + 5 * 24 + 2 * 8 + 4) * 8
+        resident, unit = (64 + 24) * 8, (2 * 2 + 2 * 3) * 8
+        for device in ("cpu", "cuda"):
+            for room, expected in ((8 * unit, 8), (4 * unit - 1, 2), (2 * unit - 1, 2)):
+                with self.subTest(device=device, room=room):
+                    policy = MemoryPolicy(
+                        free_gpu_bytes=fixed - resident + room,
+                        host_cap_bytes=fixed + room if device == "cpu" else (8 + 4) * 8,
+                    )
+                    plan = estimate_workspace(
+                        "greedy", 8, 3, device=device, policy=policy,
+                        group_width=2, resident_inputs=("moment", "weights"),
+                    )
+                    self.assertEqual(plan.rhs_width, expected)
+                    self.assertEqual(plan.accepted, room >= 2 * unit)
+                    if not plan.accepted:
+                        self.assertIn("by 1 byte", plan.reasons[0])
+                    if device == "cpu":
+                        self.assertEqual(plan.total_gpu_bytes, 0)
+                        self.assertEqual(plan.host_bytes, fixed + expected * unit)
+                    else:
+                        self.assertEqual(plan.host_bytes, (8 + 4) * 8)
+                        self.assertEqual(plan.additional_gpu_bytes, fixed - resident + expected * unit)
+                        self.assertEqual(plan.additional_gpu["precision"], 8 * 64)
+                        self.assertEqual(plan.additional_gpu["blocks"], expected * 2 * 8)
+
+    def test_greedy_cannot_tile_away_dense_precision(self):
+        policy = DESKTOP._replace(gpu_cap_bytes=300 * MiB)
+        static = estimate_workspace("scores", 4096, 2, policy=policy)
+        greedy = estimate_workspace("greedy", 4096, 2, policy=policy)
+        self.assertTrue(static.accepted)
+        self.assertFalse(greedy.accepted)
+        self.assertEqual(greedy.rhs_width, 1)
+        self.assertEqual(greedy.additional_gpu["precision"], 128 * MiB)
+        self.assertIn("GPU process cap", greedy.reasons[0])
+
     def test_windows_batch_cap_uses_only_one_local_rank(self):
         # Two complete windows of eight, then three groups on their own.
         for groups, size, expected in ((19, 8, 2 * 70), (3, 8, 3), (19, 1, 19)):
@@ -395,6 +435,8 @@ class WorkspaceTests(unittest.TestCase):
             dict(budgets=(5,)), dict(resident_inputs=("weights", "weights")),
             dict(stage="moment", resident_inputs=("moment",)),
             dict(stage="scores", group_width=2, rhs_width=1),
+            dict(stage="greedy", group_width=4, rhs_width=3),
+            dict(stage="greedy", budgets=(1,)), dict(stage="greedy", window_size=2),
             dict(stage="windows", window_size=0), dict(stage="windows", window_size=9),
             dict(stage="windows", window_size=1, budgets=(1,)), dict(window_size=3),
             dict(stage="curve", budgets=(1,)),
