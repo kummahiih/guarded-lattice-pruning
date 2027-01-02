@@ -80,17 +80,20 @@ class MemoryPlan(NamedTuple):
         return sum(self.host.values())
 
     @property
+    def headroom(self) -> Mapping[str, int]:
+        """Signed bytes remaining in each pool after this stage."""
+        return MappingProxyType({
+            "GPU process cap": self.policy.gpu_cap_bytes - self.total_gpu_bytes,
+            "device free after reserve": self.policy.usable_free_bytes - self.additional_gpu_bytes,
+            "host cap": self.policy.host_cap_bytes - self.host_bytes,
+            "temporary disk cap": self.policy.temp_cap_bytes - self.temp_bytes,
+        })
+
+    @property
     def reasons(self) -> tuple[str, ...]:
-        checks = (
-            ("GPU process cap", self.total_gpu_bytes, self.policy.gpu_cap_bytes),
-            ("device free after reserve", self.additional_gpu_bytes,
-             self.policy.usable_free_bytes),
-            ("host cap", self.host_bytes, self.policy.host_cap_bytes),
-            ("temporary disk cap", self.temp_bytes, self.policy.temp_cap_bytes),
-        )
         return tuple(
-            f"{name} exceeded by {used - limit} byte{'s' if used - limit != 1 else ''}"
-            for name, used, limit in checks if used > limit
+            f"{name} exceeded by {-left} byte{'s' if left != -1 else ''}"
+            for name, left in self.headroom.items() if left < 0
         )
 
     @property
@@ -122,6 +125,16 @@ def _fit_width(width, limit, fixed, per_unit):
     return min(width, available // sum(per_unit.values()))
 
 
+def _tile_width(width, multiple, policy, resident, gpu, host, temp, gpu_unit, host_unit):
+    """Choose one legal tile across all pools, reporting the minimum on refusal."""
+    headroom = min(policy.gpu_cap_bytes - sum(resident.values()), policy.usable_free_bytes)
+    width = _fit_width(width, headroom, gpu, gpu_unit)
+    width = _fit_width(width, policy.host_cap_bytes, host, host_unit)
+    if temp > policy.temp_cap_bytes:
+        width = 0
+    return max(multiple, width // multiple * multiple)
+
+
 def estimate_workspace(
     stage: str,
     inputs: int,
@@ -138,6 +151,7 @@ def estimate_workspace(
     budgets: Iterable[int] = (),
     retention: str = "retain",
     device: str = "cuda",
+    extra_bytes_per_unit: int = 0,
 ) -> MemoryPlan:
     """Choose the largest legal tile up to the requested width for one layer.
 
@@ -163,7 +177,8 @@ def estimate_workspace(
     if already on the device. Otherwise budget for fresh device allocations.
     For device="cpu", charge inputs and working buffers once to RAM without
     staging. Exclude these from host_workspace_bytes.
-    Include any other persistent host copies or unlisted overhead in policy.
+    extra_bytes_per_unit reserves additional scratch on the target per
+    chosen row, column or matrix. Include fixed overhead in policy.
     A successful estimate does not reserve memory or guarantee allocation.
     """
     if stage not in ("moment", "scores", "greedy", "windows", "curve", "refit"):
@@ -177,6 +192,7 @@ def estimate_workspace(
     if retention not in ("retain", "stream"):
         raise ValueError("retention must be 'retain' or 'stream'")
     _check_policy(policy)
+    _check_integer("extra_bytes_per_unit", extra_bytes_per_unit, 0)
     for name, value in (
         ("inputs", inputs), ("outputs", outputs), ("group_width", group_width),
         ("chunk_rows", chunk_rows), ("rhs_width", rhs_width),
@@ -306,6 +322,8 @@ def estimate_workspace(
                 assumptions += (f"All distinct fits stay on {location}.",)
                 gpu["fits"] = total
 
+    if extra_bytes_per_unit:
+        gpu_unit["tile_scratch"] = extra_bytes_per_unit
     if device == "cpu":
         assumptions += ("CPU buffers only, no separate staging copy.",)
         host.update(resident)
@@ -313,12 +331,7 @@ def estimate_workspace(
         host_unit, gpu_unit = gpu_unit, {}
         resident, gpu = {}, {}
 
-    headroom = min(policy.gpu_cap_bytes - sum(resident.values()), policy.usable_free_bytes)
-    width = _fit_width(width, headroom, gpu, gpu_unit)
-    width = _fit_width(width, policy.host_cap_bytes, host, host_unit)
-    if temp > policy.temp_cap_bytes:
-        width = 0
-    width = max(multiple, width // multiple * multiple)
+    width = _tile_width(width, multiple, policy, resident, gpu, host, temp, gpu_unit, host_unit)
     gpu.update((name, width * amount) for name, amount in gpu_unit.items())
     host.update((name, width * amount) for name, amount in host_unit.items())
     return MemoryPlan(
