@@ -1,10 +1,10 @@
-"""Optional FP64 calibration for a reviewed PyTorch environment.
+"""Optional FP64 calibration and refitting for a reviewed PyTorch environment.
 
 This example uses a stream of CPU matrices and a 1 GiB host limit.
 
     policy = TorchPolicy("cpu", MemoryPolicy(free_gpu_bytes=0, host_cap_bytes=1 << 30))
     result = calibration_moment(batches, policy=policy)
-    print(result.raw.shape, result.audit.valid_rows)
+    fit = refit(W, result.raw, deleted, policy=policy, damping=result.damping)
 """
 
 from collections.abc import Iterable
@@ -17,15 +17,17 @@ import torch
 from .gpu_memory import (
     MemoryPlan, MemoryPolicy, _check_integer, _check_policy, estimate_workspace,
 )
+from .reconstruction import _partition
 
 
 class TorchPolicy(NamedTuple):
     """Use CPU or a specific CUDA device, e.g. "cuda:0".
 
-    Inputs must already be on the target unless stage_from_cpu is set for
-    CUDA. Include caller-owned batches and any other resident storage in
-    host_workspace_bytes or other_model_bytes. Reserve backend scratch in
-    the memory policy. CPU execution uses the host cap and needs no GPU.
+    stage_from_cpu allows staging calibration batches for CUDA. Refit inputs
+    must already be on the target and are counted automatically. Include
+    caller-owned batches and other resident storage in host_workspace_bytes
+    or other_model_bytes. Reserve backend scratch in the memory policy.
+    CPU execution uses the host cap and needs no GPU.
     """
 
     device: str
@@ -33,6 +35,7 @@ class TorchPolicy(NamedTuple):
     dtype: torch.dtype = torch.float64
     chunk_rows: int = 256
     stage_from_cpu: bool = False
+    rhs_width: int = 256
 
 
 class MomentAudit(NamedTuple):
@@ -55,8 +58,9 @@ def _target(policy):
         raise TypeError("policy must be a TorchPolicy")
     _check_policy(policy.memory)
     _check_integer("chunk_rows", policy.chunk_rows, 1)
+    _check_integer("rhs_width", policy.rhs_width, 1)
     if policy.dtype != torch.float64:
-        raise ValueError("calibration requires FP64")
+        raise ValueError("the tensor backend requires FP64")
     if type(policy.stage_from_cpu) is not bool:
         raise TypeError("stage_from_cpu must be a boolean")
     if policy.device == "cpu":
@@ -71,22 +75,29 @@ def _target(policy):
     return torch.device(policy.device)
 
 
-def _plan(width, policy, device):
+def _damping(value):
+    if type(value) not in (int, float):
+        raise TypeError("damping must be a real number")
+    if not math.isfinite(value) or value < 0:
+        raise ValueError("damping must be finite and nonnegative")
+    return float(value)
+
+
+def _plan(stage, width, outputs, policy, device, *, state, bias_bytes=0, **options):
     memory = policy.memory
-    # Reserve scalar storage for the int64 counter, extrema, finite checks
-    # and final status. The masked tile uses the planner's conversion and
-    # selection buffers, with the index allowance covering mask reduction.
-    state = 64
     if device.type == "cuda":
         free, _ = torch.cuda.mem_get_info(device)
         memory = memory._replace(
             free_gpu_bytes=min(free, memory.free_gpu_bytes),
             allocator_bytes=memory.allocator_bytes + state,
+            other_model_bytes=memory.other_model_bytes + bias_bytes,
         )
     else:
-        memory = memory._replace(host_workspace_bytes=memory.host_workspace_bytes + state)
+        memory = memory._replace(
+            host_workspace_bytes=memory.host_workspace_bytes + state + bias_bytes,
+        )
     plan = estimate_workspace(
-        "moment", width, 1, policy=memory, device=device.type, chunk_rows=policy.chunk_rows,
+        stage, width, outputs, policy=memory, device=device.type, **options,
     )
     if not plan.accepted:
         raise MemoryError(", ".join(plan.reasons))
@@ -114,8 +125,11 @@ def _batch(batch, source):
 
 
 def _finite(tensor):
-    # Both reductions propagate NaN. Avoid a square mask the size of H.
-    low, high = torch.aminmax(tensor)
+    # Avoid a square mask or a contiguous copy of a strided input.
+    if tensor.is_contiguous():
+        low, high = torch.aminmax(tensor)
+    else:
+        low, high = tensor.amin(), tensor.amax()
     return torch.isfinite(low) & torch.isfinite(high)
 
 
@@ -137,10 +151,7 @@ def calibration_moment(
     """
     device = _target(policy)
     source = torch.device("cpu") if policy.stage_from_cpu else device
-    if type(damping) not in (int, float):
-        raise TypeError("damping must be a real number")
-    if not math.isfinite(damping) or damping < 0:
-        raise ValueError("damping must be finite and nonnegative")
+    damping = _damping(damping)
 
     converted = transferred = 0
     plan = None
@@ -149,7 +160,9 @@ def calibration_moment(
             rows, mask = _batch(batch, source)
             width = rows.size(1)
             if plan is None:
-                plan = _plan(width, policy, device)
+                # Reserve the counter, extrema, finite checks and final status.
+                plan = _plan("moment", width, 1, policy, device, state=64,
+                             chunk_rows=policy.chunk_rows)
                 raw = torch.zeros((width, width), device=device, dtype=policy.dtype)
                 count = torch.zeros((), device=device, dtype=torch.int64)
                 finite = torch.ones((), device=device, dtype=torch.bool)
@@ -201,4 +214,192 @@ def calibration_moment(
             raise ValueError("nonfinite valid activation or moment overflow")
         raw.div_(valid_rows)
         audit = MomentAudit(valid_rows, raw.device, raw.dtype, plan, converted, transferred)
-        return Moment(raw, float(damping), audit)
+        return Moment(raw, damping, audit)
+
+
+class RefitAudit(NamedTuple):
+    """Worst pivot and reciprocal condition estimate across checked moments."""
+
+    device: torch.device
+    dtype: torch.dtype
+    plan: MemoryPlan
+    symmetry_error: float
+    relative_pivot: float
+    rcond: float
+    scaled_residual: float
+    tolerance: float
+
+
+class Refit(NamedTuple):
+    retained: tuple[int, ...]
+    weights: torch.Tensor
+    bias: torch.Tensor | None
+    raw_loss: float
+    optimized_loss: float
+    damping: float
+    audit: RefitAudit
+
+
+def _solve(factor, rhs):
+    intermediate = torch.linalg.solve_triangular(factor, rhs, upper=False)
+    return torch.linalg.solve_triangular(factor.T, intermediate, upper=True)
+
+
+def _rcond(matrix, factor):
+    """Estimate 1 / cond_1 using a Hager step and an alternating probe.
+
+    Symmetry lets the transpose solve reuse the same factor. The probes
+    use O(d) vector storage and can underestimate the condition number.
+    """
+    d = len(matrix)
+    probe = matrix.new_full((d, 1), 1.0 / d)
+    y = _solve(factor, probe)
+    norm = y.abs().sum()
+    signs = y.sign().masked_fill_(y == 0, 1.0)
+    largest = _solve(factor, signs).abs().argmax()
+    probe.zero_().scatter_(0, largest.reshape(1, 1), 1.0)
+    norm = torch.maximum(norm, _solve(factor, probe).abs().sum())
+    probe = torch.linspace(1, 2, d, device=matrix.device, dtype=matrix.dtype)
+    probe[1::2].neg_()
+    probe.div_(probe.abs().sum())
+    norm = torch.maximum(norm, _solve(factor, probe[:, None]).abs().sum())
+    return norm.reciprocal() / torch.linalg.matrix_norm(matrix, ord=1)
+
+
+def _checked_factor(matrix, tolerance):
+    factor, info = torch.linalg.cholesky_ex(matrix, check_errors=False)
+    if info.item() != 0:
+        raise ValueError("the full moment must be positive definite")
+    # Compare squared Cholesky pivots to the largest diagonal in raw units.
+    pivot = factor.diagonal().amin().square() / matrix.diagonal().amax()
+    # Cholesky commonly returns column-major storage. Reduce over its
+    # contiguous orientation to avoid materializing another square copy.
+    finite = _finite(factor if factor.is_contiguous() else factor.T)
+    if not (finite & torch.isfinite(pivot) & (pivot > tolerance)).item():
+        raise ValueError("unreliable Cholesky pivot")
+    rcond = _rcond(matrix, factor)
+    relative, reciprocal = torch.stack((pivot, rcond)).tolist()
+    # Abstain if conditioning alone may cost half the FP64 precision.
+    if not math.isfinite(reciprocal) or reciprocal <= math.sqrt(torch.finfo(matrix.dtype).eps):
+        raise ValueError("ill-conditioned moment")
+    return factor, relative, reciprocal
+
+
+def _fit_tile(teacher, fitted, order, matrix, factor, norm):
+    """Solve for this tile and return its worst normwise backward error."""
+    k = fitted.size(1)
+    rhs = teacher.index_select(1, order) @ matrix[:, :k]
+    fitted.copy_(_solve(factor[:k, :k], rhs.T).T)
+
+    # Per output, measure ||B - VA||∞ / (||A||∞ ||V||∞ + ||B||∞).
+    scale = norm * torch.linalg.vector_norm(fitted, ord=math.inf, dim=1)
+    scale.add_(torch.linalg.vector_norm(rhs, ord=math.inf, dim=1))
+    rhs.addmm_(fitted, matrix[:k, :k], alpha=-1)
+    error = torch.linalg.vector_norm(rhs, ord=math.inf, dim=1)
+    scale.masked_fill_((scale == 0) & (error == 0), 1.0)
+    scale.masked_fill_(~torch.isfinite(scale), math.nan)
+    return (error / scale).amax()
+
+
+def _loss_tile(teacher, fitted, order, raw, damping):
+    # Both the residual and raw moment are in retained-first order.
+    residual = teacher.index_select(1, order)
+    residual[:, :fitted.size(1)].sub_(fitted)
+    loss = (residual @ raw).mul_(residual).sum()
+    optimized = loss + damping * residual.square_().sum() if damping else loss
+    return loss, optimized
+
+
+@torch.inference_mode()
+def refit(
+    W: torch.Tensor,
+    H: torch.Tensor,
+    deleted: Iterable[int],
+    *,
+    policy: TorchPolicy,
+    damping: float = 0.0,
+    bias: torch.Tensor | None = None,
+) -> Refit:
+    """Refit retained coordinates of W on H + damping * I with fixed bias.
+
+    Supply the raw uncentered moment H, e.g. moment.raw, and pass any
+    moment.damping explicitly. Require a symmetric, reliable SPD raw moment
+    even for empty and full deletion. Return compact weights and summed
+    losses. Bias cancels in the objective and is returned as a detached view.
+    """
+    device = _target(policy)
+    damping = _damping(damping)
+    inputs = (W, H) if bias is None else (W, H, bias)
+    for tensor in inputs:
+        if not isinstance(tensor, torch.Tensor) or tensor.layout != torch.strided:
+            raise TypeError("refit inputs must be dense tensors")
+        if tensor.device != device or tensor.dtype != policy.dtype:
+            raise ValueError(f"refit requires FP64 inputs on {device}")
+    if W.ndim != 2 or not W.numel():
+        raise ValueError("W must be a nonempty matrix")
+    outputs, d = W.shape
+    if H.shape != (d, d) or (bias is not None and bias.shape != (outputs,)):
+        raise ValueError("moment or bias shape does not match W")
+    retained, removed = _partition(d, deleted)
+    k = len(retained)
+    # Reserve vector scratch for condition probes and per-output diagnostics.
+    plan = _plan(
+        "refit", d, outputs, policy, device, resident_inputs=("moment", "weights"),
+        budgets=(len(removed),), rhs_width=policy.rhs_width,
+        state=8 * (8 * d + 8 * min(outputs, policy.rhs_width) + 32),
+        bias_bytes=0 if bias is None else bias.numel() * bias.element_size(),
+    )
+    # Allow for d-term dot products in the pivot and backward-error checks.
+    # This screening threshold is separate from loss comparison tolerances.
+    tolerance = 64 * d * torch.finfo(policy.dtype).eps
+    with torch.autocast(device.type, enabled=False):
+        if not torch.stack([_finite(tensor) for tensor in inputs]).all().item():
+            raise ValueError("nonfinite refit input")
+        symmetry = (H - H.T).abs_().amax().item()
+        if symmetry != 0:
+            raise ValueError("raw moment must be symmetric")
+
+        # As in the exact refit, a retained-first order makes the leading
+        # Cholesky block the desired factor while checking the full system.
+        order = torch.tensor(retained + removed, device=device, dtype=torch.int64)
+        matrix = H.index_select(0, order).index_select(1, order)
+        factor, pivot, rcond = _checked_factor(matrix, tolerance)
+        if damping:
+            del factor
+            matrix.diagonal().add_(damping)
+            if not _finite(matrix.diagonal()).item():
+                raise ValueError("damping overflow")
+            factor, new_pivot, new_rcond = _checked_factor(matrix, tolerance)
+            pivot, rcond = min(pivot, new_pivot), min(rcond, new_rcond)
+
+        fitted = W.new_empty((outputs, k))
+        raw_loss, optimized_loss, worst = W.new_zeros((3,)).unbind()
+        if not removed:
+            fitted.copy_(W)
+        elif k:
+            norm = torch.linalg.matrix_norm(matrix[:k, :k], ord=math.inf)
+            for start in range(0, outputs, plan.rhs_width):
+                tile = slice(start, start + plan.rhs_width)
+                error = _fit_tile(W[tile], fitted[tile], order, matrix, factor, norm)
+                worst = torch.maximum(worst, error)
+        del factor
+
+        if removed:
+            # Reuse the gathered matrix for the raw objective. Restore its
+            # diagonal from H rather than subtracting a rounded shift.
+            if damping:
+                matrix.diagonal().copy_(H.diagonal().index_select(0, order))
+            for start in range(0, outputs, plan.rhs_width):
+                tile = slice(start, start + plan.rhs_width)
+                raw, optimized = _loss_tile(W[tile], fitted[tile], order, matrix, damping)
+                raw_loss.add_(raw)
+                optimized_loss.add_(optimized)
+
+        raw, optimized, error = torch.stack((raw_loss, optimized_loss, worst)).tolist()
+        if not math.isfinite(error) or error > tolerance:
+            raise ValueError("unreliable scaled refit residual")
+        if not (0 <= raw <= optimized < math.inf):
+            raise ValueError("nonfinite or invalid refit loss")
+        audit = RefitAudit(device, W.dtype, plan, symmetry, pivot, rcond, error, tolerance)
+        return Refit(retained, fitted, None if bias is None else bias.detach(),
+                     raw, optimized, damping, audit)

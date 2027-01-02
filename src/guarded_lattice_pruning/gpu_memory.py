@@ -140,24 +140,25 @@ def estimate_workspace(
 
     * moment stages a host chunk in the target precision with a byte mask.
       The device selects valid rows into a second buffer and updates H in place.
-      For device="cpu" charge the working buffers to RAM without a transfer.
       Omit rows for an unknown stream length.
     * scores solves for whole groups of identity columns at a time.
     * curve and refit gather one order and tile the output rows. Allow full
       square work buffers even for a small retained system. Indices are int64.
-    * refit retains distinct compact weight matrices on the GPU, or streams
+    * refit retains distinct compact weight matrices on the device, or streams
       one at a time through host RAM to temporary disk with retention="stream".
       Disk holds all distinct raw matrices. No files are created.
 
     For stages using H and W, name "moment" and/or "weights" in resident_inputs
-    if already on the GPU. Otherwise budget for fresh device allocations.
-    Include any persistent host copies or unlisted overhead in policy.
+    if already on the device. Otherwise budget for fresh device allocations.
+    For device="cpu" (moment and refit), charge inputs and working buffers
+    once to RAM without staging. Exclude these from host_workspace_bytes.
+    Include any other persistent host copies or unlisted overhead in policy.
     A successful estimate does not reserve memory or guarantee allocation.
     """
     if stage not in ("moment", "scores", "curve", "refit"):
         raise ValueError("unknown optimizer stage")
-    if device != "cuda" and not (stage == "moment" and device == "cpu"):
-        raise ValueError("device must be 'cuda' or, for moments, 'cpu'")
+    if device != "cuda" and not (stage in ("moment", "refit") and device == "cpu"):
+        raise ValueError("device must be 'cuda' or, for moment and refit, 'cpu'")
     if precision not in ("fp64", "fp32"):
         raise ValueError("precision must be 'fp64' or 'fp32'")
     if retention not in ("retain", "stream"):
@@ -180,15 +181,18 @@ def estimate_workspace(
     size = 8 if precision == "fp64" else 4
     column = inputs * size
     square = inputs * column
-    resident = {"other_model": policy.other_model_bytes, "context": policy.context_bytes}
-    gpu = {"allocator": policy.allocator_bytes, "solver": policy.solver_bytes}
+    resident, gpu = {}, {}
+    if device == "cuda":
+        resident.update(other_model=policy.other_model_bytes, context=policy.context_bytes)
+        gpu.update(allocator=policy.allocator_bytes, solver=policy.solver_bytes)
     host = {"workspace": policy.host_workspace_bytes}
     temp = policy.temp_workspace_bytes
     new_inputs = {}
     if stage != "moment":
         new_inputs = {"moment": square, "weights": outputs * column}
         gpu.update(factor=square, indices=8 * inputs)
-        host["indices"] = 8 * inputs
+        if device == "cuda":
+            host["indices"] = 8 * inputs
     for name in resident_inputs:
         if name not in new_inputs:
             raise ValueError(f"unavailable or duplicate resident input {name!r}")
@@ -205,11 +209,6 @@ def estimate_workspace(
         gpu["moment"] = square
         host_unit = {"activations": column, "mask": 1}
         gpu_unit = {**host_unit, "valid_rows": column, "row_indices": 8}
-        if device == "cpu":
-            assumptions += ("CPU buffers only, no separate staging copy.",)
-            host["moment"] = square
-            host_unit, gpu_unit = gpu_unit, {}
-            resident, gpu = {}, {}
     elif stage == "scores":
         assumptions = ("One full factor with whole groups of identity columns per tile.",)
         multiple = group_width
@@ -235,14 +234,26 @@ def estimate_workspace(
             gpu_unit["solution"] = column
             total = sum(outputs * (inputs - b * group_width) * size for b in requested)
             if retention == "stream":
-                assumptions += ("One fit on GPU and host, all distinct fits on disk.",)
                 # The smallest requested deletion count gives the largest fit.
                 kept = inputs - requested[0] * group_width if requested else 0
-                gpu["fits"] = host["fit"] = outputs * kept * size
+                gpu["fits"] = outputs * kept * size
+                if device == "cuda":
+                    assumptions += ("One fit on GPU and host, all distinct fits on disk.",)
+                    host["fit"] = gpu["fits"]
+                else:
+                    assumptions += ("One fit in RAM, all distinct fits on disk.",)
                 temp += total
             else:
-                assumptions += ("All distinct fits stay on GPU.",)
+                location = "GPU" if device == "cuda" else "CPU"
+                assumptions += (f"All distinct fits stay on {location}.",)
                 gpu["fits"] = total
+
+    if device == "cpu":
+        assumptions += ("CPU buffers only, no separate staging copy.",)
+        host.update(resident)
+        host.update(gpu)
+        host_unit, gpu_unit = gpu_unit, {}
+        resident, gpu = {}, {}
 
     headroom = min(policy.gpu_cap_bytes - sum(resident.values()), policy.usable_free_bytes)
     width = _fit_width(width, headroom, gpu, gpu_unit)
