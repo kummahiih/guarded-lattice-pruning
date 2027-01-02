@@ -5,6 +5,7 @@ This example uses a stream of CPU matrices and a 1 GiB host limit.
     policy = TorchPolicy("cpu", MemoryPolicy(free_gpu_bytes=0, host_cap_bytes=1 << 30))
     result = calibration_moment(batches, policy=policy)
     ranking = shared_static_order(W, result.raw, groups, policy=policy)
+    curve = sweep_losses(W, result.raw, groups, ranking.order, policy=policy)
     fit = refit(W, result.raw, deleted, policy=policy, damping=result.damping)
 """
 
@@ -16,7 +17,7 @@ from typing import NamedTuple
 import torch
 
 from ._score_order import rank_scores
-from .geometry import coordinates, validate_groups
+from .geometry import coordinates, validate_groups, validate_order
 from .gpu_memory import (
     MemoryPlan, MemoryPolicy, _check_integer, _check_policy, estimate_workspace,
 )
@@ -231,6 +232,7 @@ class RefitAudit(NamedTuple):
     rcond: float
     scaled_residual: float
     tolerance: float
+    factorizations: int = 1
 
 
 class Refit(NamedTuple):
@@ -378,12 +380,14 @@ def refit(
         order = torch.tensor(retained + removed, device=device, dtype=torch.int64)
         matrix = H.index_select(0, order).index_select(1, order)
         factor, pivot, rcond = _checked_factor(matrix, tolerance)
+        factorizations = 1
         if damping:
             del factor
             matrix.diagonal().add_(damping)
             if not _finite(matrix.diagonal()).item():
                 raise ValueError("damping overflow")
             factor, new_pivot, new_rcond = _checked_factor(matrix, tolerance)
+            factorizations += 1
             pivot, rcond = min(pivot, new_pivot), min(rcond, new_rcond)
 
         fitted = W.new_empty((outputs, k))
@@ -414,7 +418,8 @@ def refit(
             raise ValueError("unreliable scaled refit residual")
         if not (0 <= raw <= optimized < math.inf):
             raise ValueError("nonfinite or invalid refit loss")
-        audit = RefitAudit(device, W.dtype, plan, symmetry, pivot, rcond, error, tolerance)
+        audit = RefitAudit(device, W.dtype, plan, symmetry, pivot, rcond, error, tolerance,
+                           factorizations)
         return Refit(retained, fitted, None if bias is None else bias.detach(),
                      raw, optimized, damping, audit)
 
@@ -554,3 +559,128 @@ def shared_static_order(
         order, uncertain = rank_scores(values, relative)
         audit = ScoreAudit(device, W.dtype, plan, pivot, rcond, relative, uncertain, 0)
         return StaticScores(order, values, audit)
+
+
+class CurveAudit(NamedTuple):
+    """Diagnostics for one distinct order. No factor is retained for export."""
+
+    device: torch.device
+    dtype: torch.dtype
+    plan: MemoryPlan
+    relative_pivot: float
+    rcond: float
+    relative_tolerance: float
+    max_relative_drop: float
+    factorizations: int = 1
+
+
+class LossCurve(NamedTuple):
+    order: tuple[int, ...]
+    losses: tuple[float, ...]
+    audit: CurveAudit
+
+
+def _prefix_losses(energies, width, nonzero, tolerance):
+    """Reduce from the deleted end and check the whole curve on device."""
+    report = energies.new_zeros((len(nonzero) + 2,))
+    losses = report[:-1]
+    # The first b*r reversed columns are exactly the r deleted groups.
+    # Keep rank zero explicit. Never subtract a retained norm from the total.
+    tails = torch.cumsum(energies.flip((0,)), dim=0)
+    losses[1:].copy_(tails[width - 1::width])
+
+    # For SPD H a prefix that deletes a nonzero column cannot cost zero.
+    # Compare adjacent ranks on their own scale so a huge final loss cannot
+    # hide a regression in the small prefixes. Preserve all reported losses.
+    before, after = losses[:-1], losses[1:]
+    invalid = ~_finite(losses) | (losses < 0).any() | ((after == 0) & nonzero).any()
+    scale = torch.maximum(before, after)
+    scale.masked_fill_(scale == 0, 1.0)
+    drop = ((before - after) / scale).amax().clamp_min_(0)
+    report[-1].copy_(drop.masked_fill(invalid, math.nan))
+
+    # One compact host read for the losses and diagnostic combined.
+    values = report.tolist()
+    worst = values.pop()
+    if not math.isfinite(worst):
+        raise ValueError("invalid prefix loss or energy outside FP64 range")
+    if worst > tolerance:
+        raise ValueError("material decrease in prefix losses")
+    return tuple(values), worst
+
+
+def _sweep_order(W, H, groups, order, plan):
+    # Reverse only the group order. Within each group the supplied original
+    # coordinate IDs stay together, even when they are noncontiguous.
+    indices = torch.tensor(
+        coordinates(groups, reversed(order)), device=W.device, dtype=torch.int64,
+    )
+    matrix = H.index_select(0, indices).index_select(1, indices)
+    eps = torch.finfo(W.dtype).eps
+    factor, pivot, rcond = _checked_factor(matrix, 64 * plan.inputs * eps)
+    del matrix
+
+    energies = W.new_zeros((plan.inputs,))
+    for start in range(0, plan.outputs, plan.rhs_width):
+        tile = W[start:start + plan.rhs_width].index_select(1, indices)
+        energies.add_(torch.mm(tile, factor).square_().sum(dim=0))
+        del tile
+    del factor
+
+    maxima = torch.linalg.vector_norm(W, ord=math.inf, dim=0).index_select(0, indices)
+    nonzero = maxima.reshape(-1, plan.group_width).amax(dim=1).flip((0,)) > 0
+    tolerance = 64 * max(plan.inputs, plan.outputs) * eps
+    losses, drop = _prefix_losses(energies, plan.group_width, nonzero, tolerance)
+    audit = CurveAudit(W.device, W.dtype, plan, pivot, rcond, tolerance, drop)
+    return LossCurve(order, losses, audit)
+
+
+@torch.inference_mode()
+def sweep_orders(
+    W: torch.Tensor, H: torch.Tensor, groups, orders, *, policy: TorchPolicy,
+) -> tuple[LossCurve, ...]:
+    """Score each distinct order once, returning curves in request order.
+
+    As for shared_static_order, supply the effective SPD moment H. For an
+    explicitly damped objective this is H0 + eta * I. No shift is added here.
+    W and H stay on the selected device. Duplicate orders share one result.
+    Only the compact curves and audits survive each sweep. The memory plan
+    counts numeric payloads. Reserve Python overhead in host_workspace_bytes.
+    """
+    device = _target(policy)
+    outputs, d = _layer_shape(W, H, device, policy.dtype)
+    groups = validate_groups(groups, d)
+    orders = tuple(validate_order(order, len(groups)) for order in orders)
+    if not orders:
+        raise ValueError("at least one deletion order is required")
+    distinct = dict.fromkeys(orders)
+
+    # Plan one active sweep, plus prior host curves and the CUDA diagnostic.
+    # Vector scratch covers condition probes, reversal and the scan checks.
+    memory = policy.memory
+    extra = (len(distinct) - 1) * (len(groups) + 1) + int(device.type == "cuda")
+    memory = memory._replace(host_workspace_bytes=memory.host_workspace_bytes + 8 * extra)
+    plan = _plan(
+        "curve", d, outputs, policy._replace(memory=memory), device,
+        resident_inputs=("moment", "weights"), group_width=len(groups[0]),
+        rhs_width=policy.rhs_width, state=8 * (8 * d + 32),
+    )
+    with torch.autocast(device.type, enabled=False):
+        _check_layer(W, H)
+        for order in distinct:
+            distinct[order] = _sweep_order(W, H, groups, order, plan)
+    return tuple(distinct[order] for order in orders)
+
+
+def sweep_losses(
+    W: torch.Tensor, H: torch.Tensor, groups, order, *, policy: TorchPolicy,
+) -> LossCurve:
+    """Return one FP64 loss at each whole-group deletion rank, including zero.
+
+    Supply the same effective H as for sweep_orders. Scoring costs one full
+    factorization and no coefficient fits. To stream a requested rank r,
+    call refit on the original W and raw H0 with coordinates(groups, order[:r])
+    and the original damping. Its audit counts the extra factorization
+    (two with damping, including validation of H0). Release each fit after use.
+    """
+    return sweep_orders(W, H, groups, (order,), policy=policy)[0]
