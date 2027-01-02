@@ -1,0 +1,538 @@
+{
+  "reviewed_on": "2027-01-02",
+  "valid_until": null,
+  "decision": "hold",
+  "platform": "manylinux_2_27_x86_64.manylinux_2_28_x86_64",
+  "abi": "cp312",
+  "holds": [
+    "No isolated model environment or independently authenticated build and native inventory.",
+    "The CPU torch wheel digest, original wheels and static inspections remain outstanding.",
+    "No approved scanner, independent verifier or authenticated advisory snapshots.",
+    "The CPU host review remains open. The installed model dependencies are incomplete."
+  ],
+  "advisories": {},
+  "artifact_count": 47,
+  "checked_count": 0,
+  "finding_count": 9,
+  "issue_count": 9,
+  "artifacts": {
+    "python": {
+      "filename": "python3.12",
+      "version": "3.12.16",
+      "abi": "cp312",
+      "license": "PSF-2.0 and bundled notices",
+      "sha256": "ffa91f4fb142089dcfe1b2b874ce8641ef1a6f55c2505b8a81ca687ed7b8e796",
+      "requires": [
+        "glibc",
+        "ensurepip"
+      ],
+      "native": true
+    },
+    "installer": {
+      "filename": "pip-26.3-py3-none-any.whl",
+      "version": "26.3",
+      "license": "MIT and vendored notices",
+      "revision": "191854fba83d1c69534f974564af85632372d995",
+      "published_sha256": "f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13",
+      "requires": [
+        "python"
+      ],
+      "findings": [
+        {
+          "id": "LOCAL-PIP-RECORD",
+          "disposition": "open"
+        }
+      ],
+      "native": false
+    },
+    "ensurepip": {
+      "filename": "pip-26.3-py3-none-any.whl",
+      "version": "26.3",
+      "license": "MIT and vendored notices",
+      "sha256": "1135545b8402276b7da621262ed820e7ae7421b44995203425f57052f0832585",
+      "findings": [
+        {
+          "id": "LOCAL-ENSUREPIP-TLS",
+          "disposition": "open"
+        }
+      ],
+      "native": false
+    },
+    "glibc": {
+      "filename": "libc.so.6",
+      "version": "2.41-12+deb13u6",
+      "license": "LGPL-2.1-or-later and bundled notices",
+      "sha256": "c66a84daaeb6dc9e981282f22685037ba36914860f749c45dff6ab4273f4ffde",
+      "findings": [
+        {
+          "id": "CVE-2026-148716",
+          "aliases": [
+            "GLIBC-SA-2026-0037"
+          ],
+          "disposition": "open"
+        },
+        {
+          "id": "CVE-2026-146838",
+          "disposition": "open"
+        },
+        {
+          "id": "CVE-2026-146837",
+          "disposition": "open"
+        },
+        {
+          "id": "CVE-2026-145112",
+          "disposition": "open"
+        }
+      ],
+      "native": true
+    },
+    "libgcc": {
+      "filename": "libgcc_s.so.1",
+      "license": "GPL-3.0-or-later WITH GCC-exception-3.1 and bundled notices",
+      "sha256": "30c61ab012a4241bed033725a09b61f5fdd3bb7df95ee852d0b096520524c7af",
+      "requires": [
+        "glibc"
+      ],
+      "native": true
+    },
+    "libstdc++": {
+      "filename": "libstdc++.so.6.0.33",
+      "license": "GPL-3.0-or-later WITH GCC-exception-3.1 and bundled notices",
+      "sha256": "972bb2a18b71140dab0240f8a1f68ab3fb1d56bcd4c4f824a91b70888faf5a00",
+      "requires": [
+        "glibc",
+        "libgcc"
+      ],
+      "native": true
+    },
+    "zlib": {
+      "filename": "libz.so.1.3.1",
+      "version": "1.3.1",
+      "license": "Zlib and bundled notices",
+      "sha256": "6c13931760210e8b391b63a337dfe4071346c4ad6e3827694edb7b6989bb16dd",
+      "requires": [
+        "glibc"
+      ],
+      "findings": [
+        {
+          "id": "CVE-2026-85091",
+          "disposition": "open"
+        }
+      ],
+      "native": true
+    },
+    "torch": {
+      "filename": "torch-2.16.0+cpu-cp312-cp312-manylinux_2_28_x86_64.whl",
+      "version": "2.16.0+cpu",
+      "license": "Mixed, see CPU review",
+      "build": "cpu",
+      "native": true,
+      "revision": "27e20e8715c941909a0fabc8d9efb408936a04b1",
+      "requires": [
+        "cpu-math",
+        "openmp",
+        "libstdc++",
+        "filelock",
+        "typing-extensions",
+        "setuptools",
+        "sympy",
+        "networkx",
+        "jinja2",
+        "fsspec"
+      ],
+      "findings": [
+        {
+          "id": "GHSA-v32g-mr63-3j83",
+          "disposition": "open"
+        }
+      ]
+    },
+    "transformers": {
+      "filename": "transformers-5.27.1-py3-none-any.whl",
+      "version": "5.27.1",
+      "license": "Apache-2.0",
+      "native": false,
+      "published_sha256": "fa82934c056b7cbec8f5db14b2a9ed6ea80ca9e61594f35e434ce208ed5f3ca8",
+      "requires": [
+        "huggingface-hub",
+        "numpy",
+        "packaging",
+        "pyyaml",
+        "regex",
+        "tokenizers",
+        "typer",
+        "safetensors",
+        "tqdm",
+        "kernels"
+      ]
+    },
+    "tokenizers": {
+      "filename": "tokenizers-0.23.3-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+      "version": "0.23.3",
+      "license": "Apache-2.0",
+      "native": true,
+      "published_sha256": "376851d22bcf9d650a5c3090bb83e6cf9e895fbf0595369fa4cd43c1f69b5f87",
+      "requires": [
+        "huggingface-hub"
+      ],
+      "findings": [
+        {
+          "id": "CVE-2026-85670",
+          "disposition": "open"
+        }
+      ]
+    },
+    "safetensors": {
+      "filename": "safetensors-0.8.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+      "version": "0.8.0",
+      "license": "Apache-2.0",
+      "native": true,
+      "published_sha256": "fd6f3f93c9a0a7cc2788ee63fb763353d4bd2e89b0751bc78fcf7dda00bea774",
+      "requires": []
+    },
+    "kernels": {
+      "filename": "kernels-0.19.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "version": "0.19.3",
+      "license": "Apache-2.0",
+      "native": true,
+      "published_sha256": "93e947f89d41afb366e51578def8bc992ee8acb053e47ca4dd7199656037b40e",
+      "requires": [
+        "huggingface-hub",
+        "packaging",
+        "pyyaml",
+        "tomlkit"
+      ]
+    },
+    "huggingface-hub": {
+      "filename": "huggingface_hub-2.9.0-py3-none-any.whl",
+      "version": "2.9.0",
+      "license": "Apache-2.0",
+      "native": false,
+      "published_sha256": "ef7a99c29ce9320f07957d608362496454dfaf1700d3e924d6a663ca762b3a35",
+      "requires": [
+        "click",
+        "filelock",
+        "fsspec",
+        "hf-xet",
+        "httpx2",
+        "packaging",
+        "pyyaml",
+        "tqdm",
+        "typing-extensions"
+      ]
+    },
+    "hf-xet": {
+      "filename": "hf_xet-1.8.2-cp38-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "version": "1.8.2",
+      "license": "Apache-2.0",
+      "native": true,
+      "published_sha256": "37ca99065226ae1795d51108603d3b7822e2f95b6e643aa10a10ab59d0704802",
+      "requires": []
+    },
+    "httpx2": {
+      "filename": "httpx2-2.18.4-py3-none-any.whl",
+      "version": "2.18.4",
+      "license": "BSD-3-Clause AND MIT",
+      "native": false,
+      "published_sha256": "4927c24567c854a0dc8b36fdfad0c112145d201b6471da55e033bb12a1a7f689",
+      "requires": [
+        "truststore",
+        "httpcore2",
+        "anyio",
+        "idna",
+        "typing-extensions"
+      ]
+    },
+    "httpcore2": {
+      "filename": "httpcore2-2.18.4-py3-none-any.whl",
+      "version": "2.18.4",
+      "license": "BSD-3-Clause",
+      "native": false,
+      "published_sha256": "e9f94085143ae194800c2bc0278a4be9e313cab3924ee456471f3fd05145cc4e",
+      "requires": [
+        "truststore",
+        "h11"
+      ]
+    },
+    "anyio": {
+      "filename": "anyio-4.17.0-py3-none-any.whl",
+      "version": "4.17.0",
+      "license": "MIT",
+      "native": false,
+      "published_sha256": "211f4001d0faeb9c51acbb0555f063aa074a1b19f93ae577af258c1a4b6db765",
+      "requires": [
+        "idna",
+        "typing-extensions"
+      ]
+    },
+    "truststore": {
+      "filename": "truststore-0.10.5-py3-none-any.whl",
+      "version": "0.10.5",
+      "license": "MIT",
+      "native": false,
+      "published_sha256": "9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c",
+      "requires": []
+    },
+    "h11": {
+      "filename": "h11-0.16.0-py3-none-any.whl",
+      "version": "0.16.0",
+      "license": "MIT",
+      "native": false,
+      "published_sha256": "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86",
+      "requires": []
+    },
+    "idna": {
+      "filename": "idna-3.22-py3-none-any.whl",
+      "version": "3.22",
+      "license": "BSD-3-Clause",
+      "native": false,
+      "published_sha256": "31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4",
+      "requires": []
+    },
+    "typer": {
+      "filename": "typer-0.35.0-py3-none-any.whl",
+      "version": "0.35.0",
+      "license": "MIT",
+      "native": false,
+      "published_sha256": "4c7dfb45d9c21c77873d92bbe2f43d0f13d32a5ecfe4c4ba9fa54c287ecd640e",
+      "requires": [
+        "pydantic",
+        "shellingham",
+        "rich",
+        "annotated-doc",
+        "typing-extensions"
+      ]
+    },
+    "pydantic": {
+      "filename": "pydantic-2.14.4-py3-none-any.whl",
+      "version": "2.14.4",
+      "license": "MIT",
+      "native": false,
+      "published_sha256": "653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc",
+      "requires": [
+        "typing-extensions",
+        "annotated-types",
+        "pydantic-core",
+        "typing-inspection"
+      ]
+    },
+    "pydantic-core": {
+      "filename": "pydantic_core-2.50.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "version": "2.50.5",
+      "license": "MIT",
+      "native": true,
+      "published_sha256": "470bbc2495367f60d3ca849a8039e4c164701d10637e7743f4427d92651bdb6d",
+      "requires": [
+        "typing-extensions"
+      ]
+    },
+    "annotated-types": {
+      "filename": "annotated_types-0.9.0-py3-none-any.whl",
+      "version": "0.9.0",
+      "license": "MIT",
+      "native": false,
+      "published_sha256": "aaec44242fa1ca64010f6ee8b9f5c19108ad9d0ffed1bdf51a6676c639261ed0",
+      "requires": []
+    },
+    "typing-inspection": {
+      "filename": "typing_inspection-0.4.5-py3-none-any.whl",
+      "version": "0.4.5",
+      "license": "MIT",
+      "native": false,
+      "published_sha256": "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39",
+      "requires": [
+        "typing-extensions"
+      ]
+    },
+    "shellingham": {
+      "filename": "shellingham-1.5.4-py2.py3-none-any.whl",
+      "version": "1.5.4",
+      "license": "ISC",
+      "native": false,
+      "published_sha256": "7ecfff8f2fd72616f7481040475a65b2bf8af90a56c89140852d1120324e8686",
+      "requires": []
+    },
+    "rich": {
+      "filename": "rich-15.0.0-py3-none-any.whl",
+      "version": "15.0.0",
+      "license": "MIT",
+      "native": false,
+      "published_sha256": "33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb",
+      "requires": [
+        "pygments",
+        "markdown-it-py"
+      ]
+    },
+    "markdown-it-py": {
+      "filename": "markdown_it_py-4.4.0-py3-none-any.whl",
+      "version": "4.4.0",
+      "license": "MIT",
+      "native": false,
+      "published_sha256": "54aabf22be5c222fb6267aa11bed4c616658c7cee1ba0dc9bd87a1e3258395ad",
+      "requires": [
+        "mdurl"
+      ]
+    },
+    "mdurl": {
+      "filename": "mdurl-0.1.2-py3-none-any.whl",
+      "version": "0.1.2",
+      "license": "MIT",
+      "native": false,
+      "published_sha256": "84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8",
+      "requires": []
+    },
+    "pygments": {
+      "filename": "pygments-2.21.1-py3-none-any.whl",
+      "version": "2.21.1",
+      "license": "BSD-2-Clause",
+      "native": false,
+      "published_sha256": "25abec17e464ad42ce80606a0f2f9d9097c59868e168ec41f28620c1d74f15e6",
+      "requires": []
+    },
+    "annotated-doc": {
+      "filename": "annotated_doc-0.0.7-py3-none-any.whl",
+      "version": "0.0.7",
+      "license": "MIT",
+      "native": false,
+      "published_sha256": "6bc31bbbec6dfaaedc1676dbc11dbda96fe22a2b5c400e9ebad113fec44a9dc6",
+      "requires": []
+    },
+    "packaging": {
+      "filename": "packaging-26.4-py3-none-any.whl",
+      "version": "26.4",
+      "license": "Apache-2.0 OR BSD-2-Clause",
+      "native": false,
+      "published_sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+      "requires": []
+    },
+    "pyyaml": {
+      "filename": "pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+      "version": "6.0.5",
+      "license": "MIT",
+      "native": true,
+      "published_sha256": "16aa9de7f6e3f71936a4bd131b00fe968a35c5964ae7a2af6395c69686860426",
+      "requires": []
+    },
+    "regex": {
+      "filename": "regex-2027.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+      "version": "2027.1.1",
+      "license": "Apache-2.0 AND CNRI-Python",
+      "native": true,
+      "published_sha256": "b96fc3ff931804d171fdb720911d1e59d3d42e47ebaf272d2b160c0dc5ffff65",
+      "requires": []
+    },
+    "tqdm": {
+      "filename": "tqdm-4.70.2-py3-none-any.whl",
+      "version": "4.70.2",
+      "license": "MPL-2.0 AND MIT",
+      "native": false,
+      "published_sha256": "5420da0446299e28e4ffacbf567e78f76c304202c830ce2d8333284137ec592e",
+      "requires": []
+    },
+    "click": {
+      "filename": "click-8.5.1-py3-none-any.whl",
+      "version": "8.5.1",
+      "license": "BSD-3-Clause",
+      "native": false,
+      "published_sha256": "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37",
+      "requires": []
+    },
+    "filelock": {
+      "filename": "filelock-4.7.0-py3-none-any.whl",
+      "version": "4.7.0",
+      "license": "MIT",
+      "native": false,
+      "published_sha256": "4683ff145006a0a568ae9ebcacedab5b7c36974ff1852beb8d24eb543b68769b",
+      "requires": []
+    },
+    "fsspec": {
+      "filename": "fsspec-2026.9.0-py3-none-any.whl",
+      "version": "2026.9.0",
+      "license": "BSD-3-Clause",
+      "native": false,
+      "published_sha256": "8dd6e646e99ea382bd85f97a45e6b526a442d79423a7dc673f1e2756d05fcb5f",
+      "requires": []
+    },
+    "typing-extensions": {
+      "filename": "typing_extensions-4.16.0-py3-none-any.whl",
+      "version": "4.16.0",
+      "license": "PSF-2.0",
+      "native": false,
+      "published_sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+      "requires": []
+    },
+    "tomlkit": {
+      "filename": "tomlkit-0.15.3-py3-none-any.whl",
+      "version": "0.15.3",
+      "license": "MIT",
+      "native": false,
+      "published_sha256": "a83ce6de3b648e68dd9b50aabadad749ba823eb58b1d026f3c0a283c4767a9c1",
+      "requires": []
+    },
+    "numpy": {
+      "filename": "numpy-2.6.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+      "version": "2.6.0",
+      "license": "BSD-3-Clause and bundled notices",
+      "native": true,
+      "published_sha256": "9c1737987e8ec612b39a357447e3a6a4d5dbb385b05aa234ea913b2dacd3ecf4",
+      "requires": [
+        "openblas",
+        "glibc",
+        "libgcc",
+        "libstdc++"
+      ]
+    },
+    "setuptools": {
+      "filename": "setuptools-84.2.1-py3-none-any.whl",
+      "version": "84.2.1",
+      "license": "MIT and vendored notices",
+      "native": false,
+      "published_sha256": "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2",
+      "requires": []
+    },
+    "sympy": {
+      "filename": "sympy-1.14.0-py3-none-any.whl",
+      "version": "1.14.0",
+      "license": "BSD",
+      "native": false,
+      "published_sha256": "e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5",
+      "requires": [
+        "mpmath"
+      ]
+    },
+    "mpmath": {
+      "filename": "mpmath-1.3.0-py3-none-any.whl",
+      "version": "1.3.0",
+      "license": "BSD",
+      "native": false,
+      "published_sha256": "a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c",
+      "requires": []
+    },
+    "networkx": {
+      "filename": "networkx-3.7-py3-none-any.whl",
+      "version": "3.7",
+      "license": "BSD-3-Clause",
+      "native": false,
+      "published_sha256": "e3fd2c13a7814cee3746340d8d7f8598a67f16a58bf47fb7f8793fab6efca1b0",
+      "requires": []
+    },
+    "jinja2": {
+      "filename": "jinja2-3.1.6-py3-none-any.whl",
+      "version": "3.1.6",
+      "license": "BSD-3-Clause",
+      "native": false,
+      "published_sha256": "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67",
+      "requires": [
+        "markupsafe"
+      ]
+    },
+    "markupsafe": {
+      "filename": "markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+      "version": "3.0.4",
+      "license": "BSD-3-Clause",
+      "native": true,
+      "published_sha256": "8e124f974786f831d6043728e38296969d3579db8896fe004682f5758e613581",
+      "requires": []
+    }
+  }
+}
