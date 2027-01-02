@@ -9,6 +9,8 @@ import torch
 from . import torch_backend as backend
 from ._numerical_guard import NumericalPolicy, select, static_selection
 from ._stage_timer import stage, stage_timer
+from ._torch_windows import WindowAudit, window_proposal
+from .filtration import _validate_window_size
 from .geometry import coordinates, validate_groups, validate_order
 from .planner import _requested_budgets
 
@@ -30,6 +32,7 @@ class PlanAudit(NamedTuple):
     output_refits: int
     validation_refits: int
     stage_seconds: Mapping[str, float]
+    windows: WindowAudit | None
 
 
 class TensorPlan(NamedTuple):
@@ -66,7 +69,7 @@ def _reserve(policy, device, *, resident=0, host=0):
     return policy._replace(memory=memory)
 
 
-def _score_paths(W, H, groups, proposal, policy, damping, bias):
+def _score_paths(W, H, groups, proposal, policy, damping, bias, window_size):
     device = W.device
     extra = 0 if bias is None else bias.numel() * bias.element_size()
     if bias is not None and not backend._read(backend._finite(bias)):
@@ -94,6 +97,21 @@ def _score_paths(W, H, groups, proposal, policy, damping, bias):
         baseline = backend.sweep_losses(W, metric, groups, scores.order, policy=policy)
     candidate = None
     failure = None
+    windows = None
+    if window_size is not None:
+        try:
+            with stage("windows"):
+                proposal, windows = _challenger(
+                    "window proposal", window_proposal, W, metric, groups, scores.order,
+                    window_size, policy,
+                )
+        except _ChallengerFailed as error:
+            # A failed forward factor leaves no validated conditional blocks.
+            failure = str(error)
+            proposal = scores.order
+            count = (len(groups) + window_size - 1) // window_size
+            reasons = MappingProxyType(dict.fromkeys(range(count), failure))
+            windows = WindowAudit(window_size, reasons, 0, 0, None, None, None)
     if proposal == scores.order:
         candidate = baseline
     elif proposal is not None:
@@ -106,7 +124,7 @@ def _score_paths(W, H, groups, proposal, policy, damping, bias):
                 )
         except _ChallengerFailed as error:
             failure = str(error)
-    return scores, baseline, candidate, failure
+    return scores, baseline, proposal, candidate, failure, windows
 
 
 class _Fits:
@@ -206,7 +224,7 @@ def _decide(baseline, candidate, guard, numerical, fits):
 
 def build_plan(
     W, H, groups, budgets, *, policy, candidate, guard, numerical, damping,
-    bias, export_dtype, profile,
+    bias, export_dtype, profile, window_size,
 ):
     device = backend._target(policy)
     if type(profile) is not bool:
@@ -222,6 +240,10 @@ def build_plan(
     _, d = backend._layer_shape(W, H, device, policy.dtype, bias)
     groups = validate_groups(groups, d)
     n = len(groups)
+    if window_size is not None:
+        _validate_window_size(window_size)
+        if candidate is not None:
+            raise ValueError("supply either a candidate or a window_size")
     if candidate is not None:
         candidate = validate_order(candidate, n, "candidate")
     requested = _requested_budgets(budgets, n)
@@ -238,8 +260,8 @@ def build_plan(
         torch.autocast(device.type, enabled=False),
     ):
         with stage("preparation"):
-            scores, baseline, alternative, failure = _score_paths(
-                W, H, groups, candidate, policy, damping, bias,
+            scores, baseline, candidate, alternative, failure, windows = _score_paths(
+                W, H, groups, candidate, policy, damping, bias, window_size,
             )
         curves = (baseline.audit,)
         if alternative is not None and alternative is not baseline:
@@ -273,7 +295,7 @@ def build_plan(
         device, W.dtype, export_dtype, damping, guard, numerical, scores.audit,
         curves, selected.sources, choice.rechecked_ranks, choice.vetoed_ranks,
         fits.export_veto_rank, MappingProxyType(fits.comparisons), len(fits.fits),
-        fits.calls - len(fits.fits), MappingProxyType(seconds),
+        fits.calls - len(fits.fits), MappingProxyType(seconds), windows,
     )
     return TensorPlan(
         baseline.order, candidate, selected.static_losses, selected.candidate_losses,

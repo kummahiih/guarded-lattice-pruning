@@ -80,6 +80,13 @@ def exact_flag(
     return tuple(order), exposed, tuple(minima)
 
 
+def _validate_window_size(window_size):
+    if type(window_size) is not int:
+        raise TypeError("window_size must be an integer")
+    if not 1 <= window_size <= _MAX_GROUPS:
+        raise ValueError(f"window_size must be between 1 and {_MAX_GROUPS}")
+
+
 def window_order(
     W: Sequence[Sequence[int | Fraction]],
     H: Sequence[Sequence[int | Fraction]],
@@ -96,11 +103,7 @@ def window_order(
     The refinements are exact only within their windows. Pass the order to
     plan as candidate to compare full-layer losses against the static order.
     """
-    if type(window_size) is not int:
-        raise TypeError("window_size must be an integer")
-    if not 1 <= window_size <= _MAX_GROUPS:
-        raise ValueError(f"window_size must be between 1 and {_MAX_GROUPS}")
-
+    _validate_window_size(window_size)
     W, H = exact_matrices(W, H)
     groups = validate_groups(groups, len(H))
     static, _ = shared_static_order(W, H, groups)
