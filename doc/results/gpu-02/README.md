@@ -1,6 +1,6 @@
 # GPU-02 · Optional PyTorch environment review
 
-**2 January 2027 · Both targets on hold.** The standard-library tests run with site packages disabled. They establish no permission to import torch. No package, scanner, driver utility, model or CUDA code was installed or run for this assessment.
+**2 January 2027 · Both targets on hold.** The [desktop follow-up](desktop.md) covers the Ubuntu system used for development. The assessment below covers the separate Debian worker. The standard-library tests run with site packages disabled. They establish no permission to import torch. No package, scanner, driver utility, model or CUDA code was installed or run for this assessment.
 
 | Target | Observed on the test host | What would lift the hold |
 |---|---|---|

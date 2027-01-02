@@ -1,0 +1,394 @@
+{
+  "reviewed_on": "2027-01-02",
+  "valid_until": null,
+  "system": "Ubuntu 26.04.1 LTS",
+  "platform": "manylinux_2_28_x86_64",
+  "abi": "cp314",
+  "evidence": "Contributor-reported desktop metadata, startup hook digest, torch version file, offline file checks and earlier GPU-03 test log. Platform and ABI describe the candidate wheel set. No wheel or host package has been authenticated.",
+  "reported_file_check": {
+    "revision": "002081f9831a1db1cf4b8dee10e73acec51598c7",
+    "identical_runs": 2,
+    "result": {
+      "checked": 20375,
+      "distributions": 31,
+      "inventory_errors": 0,
+      "mismatched": 0,
+      "missing": 0,
+      "native": 133,
+      "source_errors": 0,
+      "startup_errors": 0,
+      "unhashed": 0,
+      "unsafe": 0,
+      "untracked": 0
+    }
+  },
+  "virtual_environment": {
+    "version": "3.14.4",
+    "include_system_site_packages": false,
+    "reported_pth_files": ["distutils-precedence.pth"]
+  },
+  "source_samples": {
+    "distutils-precedence.pth": "2638ce9e2500e572a5e0de7faed6661eb569d1b696fcba07b0dd223da5f5d224",
+    "_distutils_hack/__init__.py": "ced72e54431ecf2d8d7dbd8a1e27724f1b171af3ca1503c304bf11c59a7fe861"
+  },
+  "reported_torch_version_file": {
+    "version": "2.16.0+cu132",
+    "cuda": "13.2",
+    "git_version": "3136e671b6655d0fc6b0ac390914ce030fdb473c"
+  },
+  "reported_linux_nvjitlink_requirement": ">=13.2.86,<14",
+  "reported_os_packages": {
+    "amd64": {
+      "libc6": "2.43-2ubuntu2.9",
+      "libexpat1": "2.7.4-1ubuntu0.6",
+      "libnvidia-compute-595": "595.112.13-0ubuntu0.26.04.1",
+      "libpython3.14-stdlib": "3.14.4-1ubuntu0.2",
+      "libssl3t64": "3.5.5-1ubuntu3.8",
+      "nvidia-driver-595-open": "595.112.13-0ubuntu0.26.04.1",
+      "python3.14": "3.14.4-1ubuntu0.2",
+      "python3.14-minimal": "3.14.4-1ubuntu0.2"
+    },
+    "i386": {
+      "libc6": "2.43-2ubuntu2.9",
+      "libexpat1": "2.7.4-1ubuntu0.6",
+      "libnvidia-compute-595": "595.112.13-0ubuntu0.26.04.1"
+    }
+  },
+  "holds": [
+    "No authenticated interpreter, installer, wheel receipts or complete native inventory.",
+    "Published candidate hashes have not been bound to installed files.",
+    "No independent verified advisory snapshots or cleared scanner."
+  ],
+  "advisories": {},
+  "artifact_count": 32,
+  "artifacts": {
+    "python": {
+      "version": "3.14.4",
+      "abi": "cp314",
+      "license": "PSF-2.0 and bundled notices"
+    },
+    "cuda-bindings": {
+      "distribution": "cuda-bindings",
+      "version": "13.5.1",
+      "candidate": {
+        "filename": "cuda_bindings-13.5.1-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
+        "sha256": "8a427799890c94b94ad919d9d752ada2228a33f939bb89314616219b07aee80d",
+        "release": "https://pypi.org/project/cuda-bindings/13.5.1/",
+        "declared_license": "Apache-2.0"
+      }
+    },
+    "cuda-pathfinder": {
+      "distribution": "cuda-pathfinder",
+      "version": "1.10.2",
+      "candidate": {
+        "filename": "cuda_pathfinder-1.10.2-py3-none-any.whl",
+        "sha256": "8852df4715c81592b3eda8aa51dc5c1303116507eda5f4e0250305628ae8c8af",
+        "release": "https://pypi.org/project/cuda-pathfinder/1.10.2/",
+        "declared_license": "Apache-2.0"
+      }
+    },
+    "cuda-toolkit": {
+      "distribution": "cuda-toolkit",
+      "version": "13.2.2",
+      "candidate": {
+        "filename": "cuda_toolkit-13.2.2-py2.py3-none-any.whl",
+        "sha256": "d12edc1aad1356236a2ee10c0d794b1aff5d3e79bfeca54867c3bb8e5afd87b0",
+        "release": "https://pypi.org/project/cuda-toolkit/13.2.2/",
+        "declared_license": null
+      }
+    },
+    "filelock": {
+      "distribution": "filelock",
+      "version": "4.7.0",
+      "candidate": {
+        "filename": "filelock-4.7.0-py3-none-any.whl",
+        "sha256": "4683ff145006a0a568ae9ebcacedab5b7c36974ff1852beb8d24eb543b68769b",
+        "release": "https://pypi.org/project/filelock/4.7.0/",
+        "declared_license": "MIT"
+      }
+    },
+    "fsspec": {
+      "distribution": "fsspec",
+      "version": "2026.9.0",
+      "candidate": {
+        "filename": "fsspec-2026.9.0-py3-none-any.whl",
+        "sha256": "8dd6e646e99ea382bd85f97a45e6b526a442d79423a7dc673f1e2756d05fcb5f",
+        "release": "https://pypi.org/project/fsspec/2026.9.0/",
+        "declared_license": "BSD-3-Clause"
+      }
+    },
+    "jinja2": {
+      "distribution": "Jinja2",
+      "version": "3.1.6",
+      "candidate": {
+        "filename": "jinja2-3.1.6-py3-none-any.whl",
+        "sha256": "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67",
+        "release": "https://pypi.org/project/jinja2/3.1.6/",
+        "declared_license": "BSD License"
+      }
+    },
+    "markupsafe": {
+      "distribution": "MarkupSafe",
+      "version": "3.0.4",
+      "candidate": {
+        "filename": "markupsafe-3.0.4-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "sha256": "a8e9f292fcda89b324f2f5c91d13f1424a153e40fc2756f38ee23b15835ff300",
+        "release": "https://pypi.org/project/markupsafe/3.0.4/",
+        "declared_license": "BSD-3-Clause"
+      }
+    },
+    "mpmath": {
+      "distribution": "mpmath",
+      "version": "1.3.0",
+      "candidate": {
+        "filename": "mpmath-1.3.0-py3-none-any.whl",
+        "sha256": "a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c",
+        "release": "https://pypi.org/project/mpmath/1.3.0/",
+        "declared_license": "BSD License (BSD)"
+      }
+    },
+    "networkx": {
+      "distribution": "networkx",
+      "version": "3.7",
+      "candidate": {
+        "filename": "networkx-3.7-py3-none-any.whl",
+        "sha256": "e3fd2c13a7814cee3746340d8d7f8598a67f16a58bf47fb7f8793fab6efca1b0",
+        "release": "https://pypi.org/project/networkx/3.7/",
+        "declared_license": "BSD-3-Clause"
+      }
+    },
+    "numpy": {
+      "distribution": "numpy",
+      "version": "2.6.0",
+      "candidate": {
+        "filename": "numpy-2.6.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+        "sha256": "36bd76d5de4638a9e9557e867de74853b309235e7fb4861a41ad8cc88b8c800a",
+        "release": "https://pypi.org/project/numpy/2.6.0/",
+        "declared_license": "BSD-3-Clause AND 0BSD AND MIT AND CC0-1.0"
+      }
+    },
+    "cublas": {
+      "distribution": "nvidia-cublas",
+      "version": "13.4.3.11",
+      "candidate": {
+        "filename": "nvidia_cublas-13.4.3.11-py3-none-manylinux_2_27_x86_64.whl",
+        "sha256": "56682374ec2a1c386b20308a834ebb346c438db29db143e6e75b70b1b0009eea",
+        "release": "https://pypi.org/project/nvidia-cublas/13.4.3.11/",
+        "declared_license": "LicenseRef-NVIDIA-Proprietary"
+      }
+    },
+    "nvidia-cuda-cccl": {
+      "distribution": "nvidia-cuda-cccl",
+      "version": "13.3.5.0.6",
+      "candidate": {
+        "filename": "nvidia_cuda_cccl-13.3.5.0.6-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "sha256": "d5230098fa2df5021e1a00c0c4eee41797671a91119d31e892463e5ccf3ee326",
+        "release": "https://pypi.org/project/nvidia-cuda-cccl/13.3.5.0.6/",
+        "declared_license": "LicenseRef-NVIDIA-Proprietary"
+      }
+    },
+    "nvidia-cuda-cupti": {
+      "distribution": "nvidia-cuda-cupti",
+      "version": "13.2.86",
+      "candidate": {
+        "filename": "nvidia_cuda_cupti-13.2.86-py3-none-manylinux_2_25_x86_64.whl",
+        "sha256": "8fa29f15dd8336181f961764d9d95236fc6b931dd0c8fcf8cd70aab0c310b586",
+        "release": "https://pypi.org/project/nvidia-cuda-cupti/13.2.86/",
+        "declared_license": null
+      }
+    },
+    "nvidia-cuda-nvrtc": {
+      "distribution": "nvidia-cuda-nvrtc",
+      "version": "13.2.86",
+      "candidate": {
+        "filename": "nvidia_cuda_nvrtc-13.2.86-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl",
+        "sha256": "8111c5130e967b78222ea2124145f8efe9ce201b752b2579a2513100a53be1c5",
+        "release": "https://pypi.org/project/nvidia-cuda-nvrtc/13.2.86/",
+        "declared_license": null
+      }
+    },
+    "cuda-runtime": {
+      "distribution": "nvidia-cuda-runtime",
+      "version": "13.2.86",
+      "candidate": {
+        "filename": "nvidia_cuda_runtime-13.2.86-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "sha256": "3498247680dfddce31bad102af7e3e26fc795342a3cac64722bb0fa95e7f60f0",
+        "release": "https://pypi.org/project/nvidia-cuda-runtime/13.2.86/",
+        "declared_license": null
+      }
+    },
+    "nvidia-cudnn-cu13": {
+      "distribution": "nvidia-cudnn-cu13",
+      "version": "9.28.1.4",
+      "candidate": {
+        "filename": "nvidia_cudnn_cu13-9.28.1.4-py3-none-manylinux_2_27_x86_64.whl",
+        "sha256": "a54f205b1db1f2895d99f398754db1369816f0569dd459731f925635cf7b65ec",
+        "release": "https://pypi.org/project/nvidia-cudnn-cu13/9.28.1.4/",
+        "declared_license": null
+      }
+    },
+    "nvidia-cufft": {
+      "distribution": "nvidia-cufft",
+      "version": "12.2.0.57",
+      "candidate": {
+        "filename": "nvidia_cufft-12.2.0.57-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "sha256": "34da27fadf3979b0b042c43823f0530be8408b86df31ee0108e1ca0b621d4ef6",
+        "release": "https://pypi.org/project/nvidia-cufft/12.2.0.57/",
+        "declared_license": null
+      }
+    },
+    "nvidia-cufile": {
+      "distribution": "nvidia-cufile",
+      "version": "1.17.1.22",
+      "candidate": {
+        "filename": "nvidia_cufile-1.17.1.22-py3-none-manylinux_2_27_x86_64.whl",
+        "sha256": "87feaf8c3ad20d3d03a01933181801ff6892bace5c8f0b1e4b48f319d3e62d36",
+        "release": "https://pypi.org/project/nvidia-cufile/1.17.1.22/",
+        "declared_license": null
+      }
+    },
+    "cusolver": {
+      "distribution": "nvidia-cusolver",
+      "version": "12.2.0.11",
+      "candidate": {
+        "filename": "nvidia_cusolver-12.2.0.11-py3-none-manylinux_2_27_x86_64.whl",
+        "sha256": "fab5778f6769947389a1a6abc07e635576825a08c0ffc68c3ae7f1392c794b42",
+        "release": "https://pypi.org/project/nvidia-cusolver/12.2.0.11/",
+        "declared_license": null
+      }
+    },
+    "nvidia-cusparse": {
+      "distribution": "nvidia-cusparse",
+      "version": "12.7.10.12",
+      "candidate": {
+        "filename": "nvidia_cusparse-12.7.10.12-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "sha256": "25907c75e4db1581685f06f61cc6cdecc04611765516a52373e0a18ebd69fa00",
+        "release": "https://pypi.org/project/nvidia-cusparse/12.7.10.12/",
+        "declared_license": null
+      }
+    },
+    "nvidia-cusparselt-cu13": {
+      "distribution": "nvidia-cusparselt-cu13",
+      "version": "0.8.1.post1",
+      "candidate": {
+        "filename": "nvidia_cusparselt_cu13-0.8.1.post1-py3-none-manylinux2014_x86_64.whl",
+        "sha256": "0dd8522d704f8181f5fa60b14e350495096bc53990749b7685e82262ac53b48c",
+        "release": "https://pypi.org/project/nvidia-cusparselt-cu13/0.8.1.post1/",
+        "declared_license": "NVIDIA Proprietary Software"
+      }
+    },
+    "nvidia-nccl-cu13": {
+      "distribution": "nvidia-nccl-cu13",
+      "version": "2.32.3",
+      "candidate": {
+        "filename": "nvidia_nccl_cu13-2.32.3-py3-none-manylinux_2_27_x86_64.whl",
+        "sha256": "1459723080ac889d73a26edfa3e04383a7928ab31ac8f0ec43b3ea9548b04ff3",
+        "release": "https://pypi.org/project/nvidia-nccl-cu13/2.32.3/",
+        "declared_license": null
+      }
+    },
+    "nvidia-nvjitlink": {
+      "distribution": "nvidia-nvjitlink",
+      "version": "13.5.79",
+      "candidate": {
+        "filename": "nvidia_nvjitlink-13.5.79-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl",
+        "sha256": "a5921ccc7a3b110952e60bfac6b4886d296f526d51c07beeef7e51113651dcf0",
+        "release": "https://pypi.org/project/nvidia-nvjitlink/13.5.79/",
+        "declared_license": "LicenseRef-NVIDIA-Proprietary"
+      }
+    },
+    "nvidia-nvshmem-cu13": {
+      "distribution": "nvidia-nvshmem-cu13",
+      "version": "3.8.0",
+      "candidate": {
+        "filename": "nvidia_nvshmem_cu13-3.8.0-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "sha256": "81a4d1f666543e6d34df6d2ff940c7da1435e34e186aab6f3c2b48861b64ef38",
+        "release": "https://pypi.org/project/nvidia-nvshmem-cu13/3.8.0/",
+        "declared_license": null
+      }
+    },
+    "nvidia-nvtx": {
+      "distribution": "nvidia-nvtx",
+      "version": "13.2.86",
+      "candidate": {
+        "filename": "nvidia_nvtx-13.2.86-py3-none-manylinux1_x86_64.manylinux_2_5_x86_64.whl",
+        "sha256": "968ce72baee2a01791c7d3254000eac81f24677b0b91c62d21b449a1f309c245",
+        "release": "https://pypi.org/project/nvidia-nvtx/13.2.86/",
+        "declared_license": null
+      }
+    },
+    "pip": {
+      "distribution": "pip",
+      "version": "26.3.1",
+      "candidate": {
+        "filename": "pip-26.3.1-py3-none-any.whl",
+        "sha256": "5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb",
+        "release": "https://pypi.org/project/pip/26.3.1/",
+        "declared_license": "MIT"
+      }
+    },
+    "setuptools": {
+      "distribution": "setuptools",
+      "version": "84.2.1",
+      "candidate": {
+        "filename": "setuptools-84.2.1-py3-none-any.whl",
+        "sha256": "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2",
+        "release": "https://pypi.org/project/setuptools/84.2.1/",
+        "declared_license": "MIT"
+      }
+    },
+    "sympy": {
+      "distribution": "sympy",
+      "version": "1.14.0",
+      "candidate": {
+        "filename": "sympy-1.14.0-py3-none-any.whl",
+        "sha256": "e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5",
+        "release": "https://pypi.org/project/sympy/1.14.0/",
+        "declared_license": "BSD License (BSD)"
+      }
+    },
+    "torch": {
+      "distribution": "torch",
+      "version": "2.16.0",
+      "build": "cuda",
+      "candidate": {
+        "filename": "torch-2.16.0-cp314-cp314-manylinux_2_28_x86_64.whl",
+        "sha256": "9447de737887f91d9c4ed49c8ce8edb517181cbd4f287e23e12e93fae16b01cf",
+        "release": "https://pypi.org/project/torch/2.16.0/",
+        "declared_license": "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND ISC AND MIT AND Zlib"
+      }
+    },
+    "triton": {
+      "distribution": "triton",
+      "version": "3.9.0",
+      "candidate": {
+        "filename": "triton-3.9.0-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+        "sha256": "5e52ab4e2f1d64f0ac494c9aa723697b793f81a91c4cae4c36608ca0bc4267bf",
+        "release": "https://pypi.org/project/triton/3.9.0/",
+        "declared_license": "MIT"
+      }
+    },
+    "typing-extensions": {
+      "distribution": "typing_extensions",
+      "version": "4.16.0",
+      "candidate": {
+        "filename": "typing_extensions-4.16.0-py3-none-any.whl",
+        "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+        "release": "https://pypi.org/project/typing-extensions/4.16.0/",
+        "declared_license": "PSF-2.0"
+      }
+    }
+  },
+  "cuda": {
+    "holds": [
+      "Driver package provenance and user-space library resolution remain unverified.",
+      "Confirm the exact loaded CUDA libraries and bulletin applicability."
+    ],
+    "device_family": "GeForce RTX 4070 Ti",
+    "architecture": "8.9",
+    "driver": {
+      "version": "595.112.13"
+    },
+    "compatibility": null
+  }
+}
