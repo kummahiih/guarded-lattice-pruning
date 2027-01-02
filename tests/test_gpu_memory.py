@@ -37,6 +37,36 @@ class WorkspaceTests(unittest.TestCase):
         plan = estimate_workspace("moment", 2, 1, policy=short, device="cpu")
         self.assertEqual(plan.reasons, ("host cap exceeded by 1 byte",))
 
+    def test_cpu_refit_sizes_output_tiles_against_ram(self):
+        # H, gathered H, factor, W, indices, compact fit and workspace
+        # take 3*128 + 96 + 32 + 72 + 5 = 589 bytes. Each RHS takes 96.
+        policy = MemoryPolicy(
+            free_gpu_bytes=0, gpu_cap_bytes=0, host_workspace_bytes=5, host_cap_bytes=781,
+        )
+        options = dict(device="cpu", resident_inputs=("moment", "weights"), budgets=(1,))
+        plan = estimate_workspace("refit", 4, 3, policy=policy, **options)
+        self.assertTrue(plan.accepted)
+        self.assertEqual(plan.rhs_width, 2)
+        self.assertEqual(plan.host_bytes, 781)
+        self.assertEqual(plan.host["fits"], 72)
+        self.assertEqual(plan.total_gpu_bytes, 0)
+        cold = estimate_workspace("refit", 4, 3, policy=policy, device="cpu", budgets=(1,))
+        self.assertEqual(cold.host, plan.host)
+        short = policy._replace(host_cap_bytes=684)
+        rejected = estimate_workspace("refit", 4, 3, policy=short, **options)
+        self.assertEqual(rejected.reasons, ("host cap exceeded by 1 byte",))
+
+    def test_cpu_refit_streams_without_a_second_host_copy(self):
+        policy = MemoryPolicy(free_gpu_bytes=0, host_cap_bytes=680, temp_cap_bytes=120)
+        plan = estimate_workspace(
+            "refit", 4, 3, policy=policy, device="cpu", retention="stream", budgets=(1, 2),
+        )
+        self.assertTrue(plan.accepted)
+        self.assertEqual(plan.host_bytes, 680)
+        self.assertEqual(plan.rhs_width, 1)
+        self.assertEqual(plan.temp_bytes, 72 + 48)
+        self.assertEqual(plan.total_gpu_bytes, 0)
+
     def test_desktop_tensor_sizes(self):
         for precision, divisor in (("fp64", 1), ("fp32", 2)):
             with self.subTest(precision=precision):
@@ -247,7 +277,8 @@ class WorkspaceTests(unittest.TestCase):
             dict(stage="moment", resident_inputs=("moment",)),
             dict(stage="scores", group_width=2, rhs_width=1),
             dict(stage="curve", budgets=(1,)),
-            dict(stage="moment", device="auto"), dict(stage="refit", device="cpu"),
+            dict(stage="moment", device="auto"), dict(stage="curve", device="cpu"),
+            dict(stage="scores", device="cpu"),
         ):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 estimate_workspace(**(params | changes))
