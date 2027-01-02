@@ -55,10 +55,11 @@ Include output fits, gathered copies, tile buffers, model residency, CUDA contex
 
 Every task runs the [complete standard-library suite](../README.md#running-the-tests) in addition to its focused command. GPU-01 and GPU-02 use standard-library tests. GPU-03 through GPU-10 use the reviewed PyTorch build on CPU for portable checks. A CPU pass validates tensor logic only. When CUDA is available in the reviewed environment, also exercise the same cases there. GPU-11 and GPU-12 require real CUDA evidence. Use the same reviewed build for the CPU and GPU sides of the comparison.
 
-Run each applicable full optional suite from the repository root once its directory exists.
+Run the applicable suites from the repository root. Set `GLP_TEST_DEVICE` explicitly because the portable PyTorch tests default to CPU. On the CUDA desktop run the same fixtures on both devices, then check actual CUDA execution.
 
 ```sh
-PYTHONPATH=src python3 -B -m unittest discover -s tests_optional/torch -p 'test_*.py' -v
+GLP_TEST_DEVICE=cuda:0 PYTHONPATH=src python3 -B -m unittest discover -s tests_optional/torch -p 'test_*.py' -v
+GLP_TEST_DEVICE=cpu PYTHONPATH=src python3 -B -m unittest discover -s tests_optional/torch -p 'test_*.py' -v
 PYTHONPATH=src python3 -B -m unittest discover -s tests_optional/cuda -p 'test_*.py' -v
 ```
 

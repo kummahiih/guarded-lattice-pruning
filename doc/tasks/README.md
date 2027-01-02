@@ -155,6 +155,7 @@ Read the [Ajax plan and test instructions](ajax/README.md) with the selected pro
 - The initial matrix path covers small, symmetric positive definite uncentered input moments, fixed bias and unrestricted consumer refits. Reject unsupported singular inputs explicitly. Keep zero-weight columns available as regressors. No silent damping or automatic removal.
 - The eight-group cap applies to each exact enumeration, including each local window. It does not limit the number of groups in supplied orders, static plans or guard calls. The planner must remain usable in sensitivity-only mode when enumeration is unavailable. The phase gates in the [research roadmap](https://github.com/kummahiih/guarded-lattice-pruning/blob/2f564f412d2ebc8485403a87ee2e8a3276e795dd/doc/17-roadmap.md) remain separate from this small MVP.
 - Keep exact comparisons and numerical decisions distinct. The numerical tasks use isolated optional backends. Preserve exact public functions and their standard-library tests.
+- Follow [GPU-first development](../../AGENTS.md#gpu-first-development) for compute-heavy work in every sequence. Include the CUDA path and device checks in the same assignment as the feature.
 - GLP-08 through GLP-17 use local fixtures with no installs or model downloads. GLP-15 includes bounded CPU profiling. The review tasks GLP-18 and GLP-22 need current provenance and advisory evidence. Respect their findings. For a required environment or input that is unavailable, state what is missing and leave the dependent task unchecked.
 - GLP-23 uses a locally constructed model. GLP-24 only prepares the trial. GLP-25 requires actual approved inputs and permission for that experiment. The ordinary task prompt alone does not grant model acquisition, installation or data redistribution rights.
 
@@ -166,7 +167,7 @@ From the repository root, use the standard-library suite with the source directo
 PYTHONPATH=src python3 -B -S -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-Run the focused command in the selected assignment and the full standard-library suite above. For GPU tasks follow the [device-specific test instructions](gpu/README.md#tests-and-handoff). For Ajax tasks follow the [Ajax test instructions](ajax/README.md#tests-and-handoff). For GLP numerical work, also run the first command below in the reviewed numerical environment. For GLP model integration work, run both optional suites in the applicable reviewed environments. These optional directories appear with their first tasks.
+Run the focused command in the selected assignment and the full standard-library suite above. For GPU tasks and changes to the tensor optimizer follow the [device-specific test instructions](gpu/README.md#tests-and-handoff). For Ajax tasks follow the [Ajax test instructions](ajax/README.md#tests-and-handoff). For GLP numerical work, also run the first command below in the reviewed numerical environment. For GLP model integration work, run both optional suites in the applicable reviewed environments. These optional directories appear with their first tasks.
 
 ```sh
 PYTHONPATH=src python3 -B -m unittest discover -s tests_optional/numerical -p 'test_*.py' -v
