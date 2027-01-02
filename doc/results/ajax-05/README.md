@@ -26,7 +26,7 @@ The audit records source identity, verified file bytes, selected storage descrip
 
 The [portable tests](../../../tests/test_ajax_inventory.py) use standard-library Python and tiny hand-framed shards. The [tensor tests](../../../tests_optional/ajax/test_ajax_reader.py) additionally require PyTorch and Safetensors in the **same reviewed interpreter**. They generate shards with `safetensors.torch.save` and need no Transformers, PEFT, Hub client, tokenizer or external model. Keep execution offline and credential-free.
 
-The [desktop record](../gpu-02/desktop.md) covers Python 3.14.4 and PyTorch `2.16.0+cu132`. The [dependency review](../../12-dependencies.md) lists Safetensors 0.8.0 as a candidate. The separate CPU BERT environment does not establish approval for this combination. Use an existing environment only after checking both packages and its approval for the generated fixtures.
+The [desktop record](../gpu-02/desktop.md) covers Python 3.14.4 and PyTorch `2.16.0+cu132`. The desktop preflight found Safetensors missing. The [repository setup](../../../README.md#python-dependencies) includes both packages in [requirements.txt](../../../requirements.txt). Check that the resulting environment is approved for the generated fixtures before running them.
 
 The zero-deletion test uses two base shards and one adapter shard. Seven tensors are selected for block 0. The gate uses rank two and scale 3/2, the down projection uses rank one and scale 2, and the up projection stays untouched. The test compares folded outputs with an independent activation-side application of A and B in FP64 at relative tolerance `1e-9` and absolute tolerance `1e-11`. It also checks that omitting or doubling the updates changes the answer.
 

@@ -6,7 +6,7 @@ The current Python library is an exact-arithmetic research tool. You can run a p
 
 ## Getting started
 
-Use **Python 3.10 or newer**. The exact library and its tests use only the standard library. Run them directly from the checkout. The [optional FP64 tests](#optional-fp64-tests) use NumPy.
+Use **Python 3.10 or newer** for the exact library and its standard-library tests. Run them directly from the checkout. For numerical, GPU or model work, see [Python dependencies](#python-dependencies).
 
 ```sh
 git clone https://github.com/kummahiih/guarded-lattice-pruning.git
@@ -317,16 +317,23 @@ On Windows, set `$env:PYTHONPATH` as above and run `py -3 -B -S -m unittest disc
 
 The manifest tests need permission to create hard links and symbolic links in a temporary directory.
 
+### Python dependencies
+
+For NumPy, PyTorch, Ajax, BERT and SciFact, install [requirements.txt](requirements.txt) once from the repository root in the approved virtual environment.
+
+```sh
+python3 -m pip install -r requirements.txt
+```
+
+The file pins binary wheels for standard CPython 3.12–3.14 on Linux x86-64 with glibc 2.28 or newer. [NetworkX](https://pypi.org/project/networkx/3.7/) excludes Python 3.14.1. For offline installation, configure pip to use the approved wheelhouse.
+
+The full installation includes the desktop PyTorch build's CUDA dependencies and additional packages beyond the [GPU-02 inventory](doc/results/gpu-02/desktop.md). Wheel hashes alone do not satisfy the [CPU](doc/results/glp-18/README.md) or [model](doc/results/glp-22/README.md) reviews.
+
 ### Optional FP64 tests
 
 The [FP64 scoring and curve example](doc/results/glp-20/README.md) shows how to rank groups, score a supplied order and return weights at selected budgets.
 
-[requirements.txt](requirements.txt) pins NumPy for standard CPython 3.12–3.14 on Linux x86-64 with glibc 2.27 or newer. PyTorch is separate. The published wheel hashes alone do not satisfy the [CPU environment review](doc/results/glp-18/README.md).
-
-With the approved virtual environment active and pip configured for its offline wheelhouse, run from the repository root.
-
 ```sh
-python3 -m pip install -r requirements.txt
 PYTHONPATH=src python3 -B -m unittest discover -s tests_optional/numerical -p 'test_*.py' -v
 ```
 
@@ -334,12 +341,9 @@ PYTHONPATH=src python3 -B -m unittest discover -s tests_optional/numerical -p 't
 
 The [five GLP-23 tests](tests_optional/models/test_bert_adapter.py) build a tiny two-block BERT on CPU with generated weights. They narrow both feed-forward layers from 12 to 6 channels and reload the temporary Safetensors export in a fresh process. No pretrained inputs are accepted.
 
-On Linux x86-64 with Python 3.14, use a separate virtual environment to leave existing CUDA packages alone. The installation downloads Python packages. Run the tests offline.
+Run the tests offline in the same environment.
 
 ```sh
-python3 -m venv "$HOME/.venvs/glp23"
-source "$HOME/.venvs/glp23/bin/activate"
-python3 -m pip install -r requirements-bert-dev.txt
 GLP23_LOCAL_DEV=1 PYTHONPATH=src python3 -B -m unittest discover \
   -s tests_optional/models -p 'test_bert_adapter.py' -v
 ```
