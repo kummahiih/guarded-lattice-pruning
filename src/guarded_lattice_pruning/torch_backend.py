@@ -1,9 +1,10 @@
-"""Optional FP64 calibration and refitting for a reviewed PyTorch environment.
+"""Optional FP64 calibration, refitting and scoring for a reviewed PyTorch environment.
 
 This example uses a stream of CPU matrices and a 1 GiB host limit.
 
     policy = TorchPolicy("cpu", MemoryPolicy(free_gpu_bytes=0, host_cap_bytes=1 << 30))
     result = calibration_moment(batches, policy=policy)
+    ranking = shared_static_order(W, result.raw, groups, policy=policy)
     fit = refit(W, result.raw, deleted, policy=policy, damping=result.damping)
 """
 
@@ -14,6 +15,8 @@ from typing import NamedTuple
 
 import torch
 
+from ._score_order import rank_scores
+from .geometry import coordinates, validate_groups
 from .gpu_memory import (
     MemoryPlan, MemoryPolicy, _check_integer, _check_policy, estimate_workspace,
 )
@@ -23,8 +26,8 @@ from .reconstruction import _partition
 class TorchPolicy(NamedTuple):
     """Use CPU or a specific CUDA device, e.g. "cuda:0".
 
-    stage_from_cpu allows staging calibration batches for CUDA. Refit inputs
-    must already be on the target and are counted automatically. Include
+    stage_from_cpu allows staging calibration batches for CUDA. Refit and
+    score inputs must be on the target and are counted automatically. Include
     caller-owned batches and other resident storage in host_workspace_bytes
     or other_model_bytes. Reserve backend scratch in the memory policy.
     CPU execution uses the host cap and needs no GPU.
@@ -310,6 +313,31 @@ def _loss_tile(teacher, fitted, order, raw, damping):
     return loss, optimized
 
 
+def _layer_shape(W, H, device, dtype, bias=None):
+    inputs = (W, H) if bias is None else (W, H, bias)
+    for tensor in inputs:
+        if not isinstance(tensor, torch.Tensor) or tensor.layout != torch.strided:
+            raise TypeError("layer inputs must be dense tensors")
+        if tensor.device != device or tensor.dtype != dtype:
+            raise ValueError(f"expected FP64 inputs on {device}")
+    if W.ndim != 2 or not W.numel():
+        raise ValueError("W must be a nonempty matrix")
+    outputs, d = W.shape
+    if H.shape != (d, d) or (bias is not None and bias.shape != (outputs,)):
+        raise ValueError("moment or bias shape does not match W")
+    return outputs, d
+
+
+def _check_layer(W, H, bias=None):
+    inputs = (W, H) if bias is None else (W, H, bias)
+    if not torch.stack([_finite(tensor) for tensor in inputs]).all().item():
+        raise ValueError("nonfinite layer input")
+    symmetry = (H - H.T).abs_().amax().item()
+    if symmetry != 0:
+        raise ValueError("moment must be symmetric")
+    return symmetry
+
+
 @torch.inference_mode()
 def refit(
     W: torch.Tensor,
@@ -329,17 +357,7 @@ def refit(
     """
     device = _target(policy)
     damping = _damping(damping)
-    inputs = (W, H) if bias is None else (W, H, bias)
-    for tensor in inputs:
-        if not isinstance(tensor, torch.Tensor) or tensor.layout != torch.strided:
-            raise TypeError("refit inputs must be dense tensors")
-        if tensor.device != device or tensor.dtype != policy.dtype:
-            raise ValueError(f"refit requires FP64 inputs on {device}")
-    if W.ndim != 2 or not W.numel():
-        raise ValueError("W must be a nonempty matrix")
-    outputs, d = W.shape
-    if H.shape != (d, d) or (bias is not None and bias.shape != (outputs,)):
-        raise ValueError("moment or bias shape does not match W")
+    outputs, d = _layer_shape(W, H, device, policy.dtype, bias)
     retained, removed = _partition(d, deleted)
     k = len(retained)
     # Reserve vector scratch for condition probes and per-output diagnostics.
@@ -353,11 +371,7 @@ def refit(
     # This screening threshold is separate from loss comparison tolerances.
     tolerance = 64 * d * torch.finfo(policy.dtype).eps
     with torch.autocast(device.type, enabled=False):
-        if not torch.stack([_finite(tensor) for tensor in inputs]).all().item():
-            raise ValueError("nonfinite refit input")
-        symmetry = (H - H.T).abs_().amax().item()
-        if symmetry != 0:
-            raise ValueError("raw moment must be symmetric")
+        symmetry = _check_layer(W, H, bias)
 
         # As in the exact refit, a retained-first order makes the leading
         # Cholesky block the desired factor while checking the full system.
@@ -403,3 +417,140 @@ def refit(
         audit = RefitAudit(device, W.dtype, plan, symmetry, pivot, rcond, error, tolerance)
         return Refit(retained, fitted, None if bias is None else bias.detach(),
                      raw, optimized, damping, audit)
+
+
+class ScoreAudit(NamedTuple):
+    device: torch.device
+    dtype: torch.dtype
+    plan: MemoryPlan
+    relative_pivot: float
+    rcond: float
+    relative_tolerance: float
+    uncertain_groups: tuple[tuple[int, ...], ...]
+    rechecks: int
+
+
+class StaticScores(NamedTuple):
+    order: tuple[int, ...]
+    scores: tuple[float, ...]
+    audit: ScoreAudit
+
+
+def _block_max(batch):
+    return torch.linalg.vector_norm(batch, ord=math.inf, dim=(1, 2))
+
+
+def _mask_blocks(batch, failed):
+    """Replace invalid blocks with identity on device before the next operation."""
+    batch.masked_fill_(failed[:, None, None], 0.0)
+    batch.diagonal(dim1=1, dim2=2).masked_fill_(failed[:, None], 1.0)
+
+
+def _joint_scores(blocks, weights, tolerance):
+    # Sanitize nonfinite inputs before Cholesky. Keep failures on device
+    # until all scores can be checked together at the host boundary.
+    failed = ~torch.isfinite(_block_max(blocks))
+    _mask_blocks(blocks, failed)
+    lower, info = torch.linalg.cholesky_ex(blocks, check_errors=False)
+    failed.logical_or_(info != 0)
+    _mask_blocks(lower, failed)
+    pivot = lower.diagonal(dim1=1, dim2=2).amin(dim=1)
+    scale = blocks.diagonal(dim1=1, dim2=2).amax(dim=1)
+    failed.logical_or_(~torch.isfinite(_block_max(lower)))
+    failed.logical_or_(pivot <= (scale * tolerance).sqrt())
+    _mask_blocks(lower, failed)
+
+    # P_JJ = C C.T. One triangular solve gives Y = C^-1 W_J.T, whose
+    # squared Frobenius norm is the joint deletion score.
+    solved = torch.linalg.solve_triangular(lower, weights, upper=False)
+    norm = torch.linalg.matrix_norm(lower, ord=math.inf)
+    scale = norm * _block_max(solved) + _block_max(weights)
+    weights.baddbmm_(lower, solved, alpha=-1)
+    error = _block_max(weights)
+    failed.logical_or_(~torch.isfinite(scale) | ~torch.isfinite(error))
+    failed.logical_or_(error > tolerance * scale)
+    scores = solved.square_().sum(dim=(1, 2))
+    # An SPD objective can vanish only for an all-zero weight group.
+    failed.logical_or_((scores == 0) & (scale > 0))
+    return scores.masked_fill_(failed, math.nan)
+
+
+def _score_tile(W, factor, indices, width, tolerance):
+    """Gather only the requested columns and diagonal precision blocks."""
+    identity = W.new_zeros((indices.numel(), W.size(1)))
+    identity.scatter_(1, indices[:, None], 1.0)
+    z = torch.linalg.solve_triangular(factor, identity.T, upper=False).T
+    del identity
+    if width == 1:
+        precision = z.square_().sum(dim=1)
+        failed = ~torch.isfinite(precision) | (precision <= 0)
+        precision.masked_fill_(failed, 1.0)
+        columns = W.index_select(1, indices)
+        nonzero = torch.linalg.vector_norm(columns, ord=math.inf, dim=0) > 0
+        scores = columns.div_(precision.sqrt_()).square_().sum(dim=0)
+        return scores.masked_fill_(failed | (nonzero & (scores == 0)), math.nan)
+
+    z = z.reshape(-1, width, W.size(1))
+    blocks = torch.bmm(z, z.transpose(1, 2))
+    del z
+    # Pack each group as a column-major (width, outputs) RHS.
+    columns = W.index_select(1, indices).reshape(W.size(0), -1, width)
+    weights = columns.transpose(0, 1).contiguous().transpose(1, 2)
+    del columns
+    return _joint_scores(blocks, weights, tolerance)
+
+
+@torch.inference_mode()
+def shared_static_order(
+    W: torch.Tensor,
+    H: torch.Tensor,
+    groups,
+    *,
+    policy: TorchPolicy,
+) -> StaticScores:
+    """Score each equal-width group against the supplied FP64 moment H.
+
+    Factor H once. rhs_width limits the number of identity columns in a
+    tile, or the number of output rows for a single all-coordinate group.
+    Scores are returned in original label order. Unresolved numerical ties
+    use group IDs and are reported in the audit. No automatic rechecks.
+    """
+    device = _target(policy)
+    outputs, d = _layer_shape(W, H, device, policy.dtype)
+    groups = validate_groups(groups, d)
+    width = len(groups[0])
+    # Never solve for the entire inverse triangular factor, even if the
+    # budget would allow a tile containing every identity column.
+    rhs = policy.rhs_width if len(groups) == 1 else min(policy.rhs_width, d - width)
+    # Reserve vector scratch for condition probes and per-block diagnostics.
+    plan = _plan(
+        "scores", d, outputs, policy, device, resident_inputs=("moment", "weights"),
+        group_width=width, rhs_width=rhs, state=8 * (8 * d + 32),
+    )
+    tolerance = 64 * d * torch.finfo(policy.dtype).eps
+    with torch.autocast(device.type, enabled=False):
+        _check_layer(W, H)
+        factor, pivot, rcond = _checked_factor(H, tolerance)
+        scores = W.new_zeros((len(groups),))
+        tile = plan.rhs_width
+        if len(groups) == 1:
+            # Complete deletion costs tr(W H W.T). No precision block needed.
+            for start in range(0, outputs, tile):
+                scores.add_((W[start:start + tile] @ factor).square_().sum())
+            nonzero = (W.amin() < 0) | (W.amax() > 0)
+            scores.masked_fill_(nonzero & (scores == 0), math.nan)
+        else:
+            ids = coordinates(groups, range(len(groups)))
+            indices = torch.tensor(ids, device=device, dtype=torch.int64)
+            for start in range(0, d, tile):
+                values = _score_tile(W, factor, indices[start:start + tile], width, tolerance)
+                first = start // width
+                scores[first:first + len(values)].copy_(values)
+
+        # One compact transfer. The relative band estimates roundoff in
+        # solves and reductions, separate from the test comparison tolerances.
+        values = tuple(scores.tolist())
+        relative = 64 * max(d, outputs) * torch.finfo(policy.dtype).eps / rcond
+        order, uncertain = rank_scores(values, relative)
+        audit = ScoreAudit(device, W.dtype, plan, pivot, rcond, relative, uncertain, 0)
+        return StaticScores(order, values, audit)

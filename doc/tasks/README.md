@@ -81,6 +81,7 @@ Read the [PyTorch plan, memory limits and tests](gpu/README.md) alongside each a
 - [x] **GPU-04** [Refit one mask on the selected device](gpu/04-refit.md) — Solve the retained system and audit the reconstructed weights.
   - [Desktop results](../results/gpu-04/README.md) at `71bf3a5` — `test_torch_refit.py` passed 14 tests and full torch discovery passed 27 tests on each of CPU and CUDA with no skips. All 248 standard-library tests passed with no skips, including 20 in `test_gpu_memory.py` and 13 in `test_refit.py`. The [GPU-02 review](../results/gpu-02/README.md) remains open. The desktop results are accepted for GPU-04 development only.
 - [ ] **GPU-05** [Batch static group sensitivity solves](gpu/05-scores.md) — Reuse one full factor and tile joint precision blocks.
+  - All 253 standard-library tests passed with no skips, including 22 in `test_gpu_memory.py`, 3 in `test_score_order.py` and 11 in `test_shared_scores.py`. The [GPU-02 review](../results/gpu-02/README.md) holds execution on this worker. The 12 tests in `test_torch_scores.py` and all 39 tests in full PyTorch discovery await CPU and CUDA runs.
 - [ ] **GPU-06** [Obtain all prefix losses in one tensor pass](gpu/06-curves.md) — Use a triangular factor and reverse cumulative energy.
 - [ ] **GPU-07** [Connect the tensor optimizer to guarded selection](gpu/07-plan.md) — Expose a usable planner with requested fits and explicit fallback.
 - [ ] **GPU-08** [Batch conditional lattice windows](gpu/08-windows.md) — Compute bounded local proposals without per-subset device transfers.

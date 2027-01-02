@@ -202,6 +202,44 @@ class WorkspaceTests(unittest.TestCase):
                 self.assertEqual(plan.additional_gpu["blocks"], expected * 2 * 8)
                 self.assertEqual(plan.additional_gpu["identity"], expected * 8 * 8)
                 self.assertEqual(plan.additional_gpu_bytes, 1312 + expected * 208)
+                self.assertEqual(plan.host["scores"], 4 * 8)
+
+    def test_cpu_scores_charge_inputs_and_scores_once_and_shrink_to_whole_groups(self):
+        # Five columns fit in RAM but only four form whole pairs.
+        policy = MemoryPolicy(free_gpu_bytes=0, gpu_cap_bytes=0, host_cap_bytes=1312 + 5 * 208)
+        options = dict(device="cpu", group_width=2, rhs_width=8)
+        plan = estimate_workspace(
+            "scores", 8, 3, policy=policy, resident_inputs=("moment", "weights"), **options,
+        )
+        self.assertTrue(plan.accepted)
+        self.assertEqual(plan.rhs_width, 4)
+        self.assertEqual(plan.host_bytes, 1312 + 4 * 208)
+        self.assertEqual(plan.host["scores"], 4 * 8)
+        self.assertEqual(plan.total_gpu_bytes, 0)
+        cold = estimate_workspace("scores", 8, 3, policy=policy, **options)
+        self.assertEqual(cold.host, plan.host)
+        short = policy._replace(host_cap_bytes=1312 + 2 * 208 - 1)
+        rejected = estimate_workspace("scores", 8, 3, policy=short, **options)
+        self.assertEqual(rejected.reasons, ("host cap exceeded by 1 byte",))
+
+    def test_single_group_scores_tile_output_rows_without_precision_blocks(self):
+        # H, factor, weights, indices and one score take 1288 bytes.
+        # Two row buffers of 64 bytes each fit for two output rows.
+        limit = 1288 + 2 * 128
+        policy = MemoryPolicy(free_gpu_bytes=limit, host_cap_bytes=limit)
+        for device in ("cpu", "cuda"):
+            with self.subTest(device=device):
+                plan = estimate_workspace(
+                    "scores", 8, 3, policy=policy, device=device, group_width=8, rhs_width=3,
+                )
+                self.assertTrue(plan.accepted)
+                self.assertEqual(plan.rhs_width, 2)
+                self.assertEqual(plan.host["scores"], 8)
+                buffers = plan.host if device == "cpu" else plan.additional_gpu
+                self.assertEqual(sum(buffers.values()), limit)
+                self.assertEqual(buffers["transformed"], 2 * 64)
+                self.assertNotIn("identity", buffers)
+                self.assertNotIn("blocks", buffers)
 
     def test_curve_tiles_output_rows(self):
         for free, expected in ((10000, 6), (872, 3), (871, 2)):
@@ -278,7 +316,7 @@ class WorkspaceTests(unittest.TestCase):
             dict(stage="scores", group_width=2, rhs_width=1),
             dict(stage="curve", budgets=(1,)),
             dict(stage="moment", device="auto"), dict(stage="curve", device="cpu"),
-            dict(stage="scores", device="cpu"),
+            dict(stage="scores", device="cpu", group_width=2, rhs_width=1),
         ):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 estimate_workspace(**(params | changes))
