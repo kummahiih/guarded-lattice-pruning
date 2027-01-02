@@ -34,3 +34,5 @@ done
 ## Scope
 
 The transcript confirms functional results for this revision. It does not identify the exact PyTorch build, CUDA runtime, driver or GPU model. The [GPU-02 environment review](../gpu-02/README.md) remains open.
+
+These desktop results are accepted for GPU-04 development at the tested revision only. This decision grants no release or later-task environment approval.
