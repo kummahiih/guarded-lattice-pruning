@@ -55,7 +55,8 @@ Each link is a self-contained assignment when read with the shared contract belo
 
 ### Numerical and framework profiles
 
-- [ ] **GLP-18** [Review the CPU numerical environment](18-numerical-profile.md) — Check scanner provenance and the numerical dependency inventory.
+- [x] **GLP-18** [Review the CPU numerical environment](18-numerical-profile.md) — Check scanner provenance and the numerical dependency inventory.
+  - `test_profile_review.py` passed all 16 tests. Full `unittest` discovery passed all 244 tests with no skips. The [CPU review](../results/glp-18/README.md) holds GLP-19 pending authenticated builds, reconciliation of installed files and verified scanner and advisory coverage. No installs, scanner runs or NumPy imports.
 - [ ] **GLP-19** [Calibrate and refit one layer in FP64](19-fp64-refit.md) — Compare streamed numerical moments and one-mask solves with exact results.
 - [ ] **GLP-20** [Share numerical factors across scores and budgets](20-fp64-curves.md) — Compute FP64 static scores and complete curves with reusable factors.
 - [ ] **GLP-21** [Guard a numerical window challenger](21-numerical-guard.md) — Evaluate restricted orders on the original metric and audit stored fits.
