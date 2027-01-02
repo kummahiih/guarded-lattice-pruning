@@ -1,4 +1,4 @@
-"""Optional FP64 calibration, refitting, scoring and guarded planning.
+"""Optional FP64 tensor backend with audited FP32 planning.
 
 This example uses a stream of CPU matrices and a 1 GiB host limit.
 
@@ -35,6 +35,8 @@ class TorchPolicy(NamedTuple):
     or other_model_bytes. Reserve backend scratch in the memory policy.
     CPU execution uses the host cap and needs no GPU.
     window_batch caps the number of local matrices in a factorization batch.
+    For plan only, dtype=torch.float32 requests FP32 scores and loss sweeps
+    with an FP64 reference. All other entry points still require FP64.
     """
 
     device: str
@@ -61,15 +63,15 @@ class Moment(NamedTuple):
     audit: MomentAudit
 
 
-def _target(policy):
+def _target(policy, *, planning=False):
     if not isinstance(policy, TorchPolicy):
         raise TypeError("policy must be a TorchPolicy")
     _check_policy(policy.memory)
     _check_integer("chunk_rows", policy.chunk_rows, 1)
     _check_integer("rhs_width", policy.rhs_width, 1)
     _check_integer("window_batch", policy.window_batch, 1)
-    if policy.dtype != torch.float64:
-        raise ValueError("the tensor backend requires FP64")
+    if policy.dtype != torch.float64 and not (planning and policy.dtype == torch.float32):
+        raise ValueError("only plan supports FP32 work, otherwise use FP64")
     if type(policy.stage_from_cpu) is not bool:
         raise TypeError("stage_from_cpu must be a boolean")
     if policy.device == "cpu":
@@ -90,6 +92,17 @@ def _damping(value):
     if not math.isfinite(value) or value < 0:
         raise ValueError("damping must be finite and nonnegative")
     return float(value)
+
+
+def _reserve(policy, device, *, resident=0, host=0):
+    """Charge tensors retained across calls to the individual stage planners."""
+    memory = policy.memory
+    if device.type == "cpu":
+        host += resident
+    else:
+        memory = memory._replace(other_model_bytes=memory.other_model_bytes + resident)
+    memory = memory._replace(host_workspace_bytes=memory.host_workspace_bytes + host)
+    return policy._replace(memory=memory)
 
 
 def _plan(stage, width, outputs, policy, device, *, state, bias_bytes=0, **options):
@@ -300,7 +313,7 @@ def _checked_factor(matrix, tolerance):
         raise ValueError("unreliable Cholesky pivot")
     rcond = _rcond(matrix, factor)
     relative, reciprocal = _read(torch.stack((pivot, rcond)))
-    # Abstain if conditioning alone may cost half the FP64 precision.
+    # Abstain if conditioning alone may cost half the working precision.
     if not math.isfinite(reciprocal) or reciprocal <= math.sqrt(torch.finfo(matrix.dtype).eps):
         raise ValueError("ill-conditioned moment")
     return factor, relative, reciprocal
@@ -553,16 +566,26 @@ def shared_static_order(
     device = _target(policy)
     outputs, d = _layer_shape(W, H, device, policy.dtype)
     groups = validate_groups(groups, d)
+    plan = _score_plan(outputs, d, groups, policy, device, ("moment", "weights"))
+    return _static_scores(W, H, groups, plan)
+
+
+def _score_plan(outputs, d, groups, policy, device, resident_inputs):
     width = len(groups[0])
     # Never solve for the entire inverse triangular factor, even if the
     # budget would allow a tile containing every identity column.
     rhs = policy.rhs_width if len(groups) == 1 else min(policy.rhs_width, d - width)
     # Reserve vector scratch for condition probes and per-block diagnostics.
-    plan = _plan(
-        "scores", d, outputs, policy, device, resident_inputs=("moment", "weights"),
+    return _plan(
+        "scores", d, outputs, policy, device, resident_inputs=resident_inputs,
+        precision="fp32" if policy.dtype == torch.float32 else "fp64",
         group_width=width, rhs_width=rhs, state=8 * (8 * d + 32),
     )
-    tolerance = 64 * d * torch.finfo(policy.dtype).eps
+
+
+def _static_scores(W, H, groups, plan):
+    device, d, width = W.device, plan.inputs, plan.group_width
+    tolerance = 64 * d * torch.finfo(W.dtype).eps
     with torch.autocast(device.type, enabled=False):
         _check_layer(W, H)
         factor, pivot, rcond = _checked_factor(H, tolerance)
@@ -570,7 +593,7 @@ def shared_static_order(
         tile = plan.rhs_width
         if len(groups) == 1:
             # Complete deletion costs tr(W H W.T). No precision block needed.
-            for start in range(0, outputs, tile):
+            for start in range(0, plan.outputs, tile):
                 scores.add_((W[start:start + tile] @ factor).square_().sum())
             nonzero = (W.amin() < 0) | (W.amax() > 0)
             scores.masked_fill_(nonzero & (scores == 0), math.nan)
@@ -585,7 +608,7 @@ def shared_static_order(
         # One compact transfer. The relative band estimates roundoff in
         # solves and reductions, separate from the test comparison tolerances.
         values = tuple(_read(scores))
-        relative = 64 * max(d, outputs) * torch.finfo(policy.dtype).eps / rcond
+        relative = 64 * max(d, plan.outputs) * torch.finfo(W.dtype).eps / rcond
         order, uncertain = rank_scores(values, relative)
         audit = ScoreAudit(device, W.dtype, plan, pivot, rcond, relative, uncertain, 0)
         return StaticScores(order, values, audit)
@@ -758,7 +781,10 @@ def plan(
 
     Set window_size to 1–8 for consecutive conditional windows instead of
     supplying a candidate. The full layer determines all guarded losses.
-    Pass raw H and explicit damping. Loss curves concern FP64 optimization.
+    Pass original FP64 W, raw H, fixed bias and explicit damping. With
+    policy.dtype=torch.float32, score and sweep in FP32, replay uncertain
+    cases from these FP64 inputs and inspect audit.fp32. Never supply an
+    upcast rounded moment as the reference. Fits always solve in FP64.
     fits[r].optimized_loss evaluates the coefficients actually exported at r.
     A numerical comparison is evidence for this layer and policy only.
     Enable profile for synchronized, exclusive stage timings in seconds.

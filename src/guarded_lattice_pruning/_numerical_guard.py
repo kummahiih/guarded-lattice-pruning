@@ -63,6 +63,27 @@ def static_selection(baseline, static_losses, candidate_losses=None):
     )
 
 
+def screen_comparisons(baseline, candidate, static_losses, candidate_losses, policy, roundoff):
+    """Find distinct masks needing more precision and inconsistent shared masks.
+
+    The user can increase the guard margin, but cannot use it to excuse a
+    discrepancy between two evaluations of the very same mask.
+    """
+    policy.validate()
+    n = len(baseline)
+    a = _curve(static_losses, n)
+    b = _curve(candidate_losses, n)
+    close, conflicts = [], []
+    for r, end in enumerate(_prefix_maxima(candidate, baseline)):
+        gap = abs(a[r] - b[r])
+        if end == r:
+            if gap > roundoff * max(a[r], b[r]):
+                conflicts.append(r)
+        elif gap <= policy.margin(a[r], b[r]):
+            close.append(r)
+    return tuple(close), tuple(conflicts)
+
+
 def select(baseline, candidate, static_losses, candidate_losses, guard, policy, recheck):
     """Guard validated orders by comparing only the two masks at the same rank."""
     if guard not in ("segment", "two_pass"):
