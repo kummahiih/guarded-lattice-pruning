@@ -179,6 +179,12 @@ class MiniLMTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "overlapping"):
                 self.check()
 
+    def test_formal_preflight_still_rejects_formatting_and_repeated_articles(self):
+        for text, reason in (("art\u00adicle", r"U\+00AD"), ("Ａrticle", "overlapping")):
+            self.data["corpus.jsonl"] = rows(("d1", "article"), ("d2", text))
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, reason):
+                self.check()
+
     def test_retrieval_schema_and_references(self):
         for value in (b"", b"c\td9\t1\n", b"c\td1\t0", b"c\td1\t1\n" * 2):
             self.qrels["test.tsv"] = value
