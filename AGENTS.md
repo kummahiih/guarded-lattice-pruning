@@ -4,7 +4,15 @@
 
 Use [the ordered task queue](doc/tasks/README.md) as the single record of progress across threads. “Implement the next task” means one unchecked assignment, its tests and its queue evidence. A planning, status or review request does not start implementation.
 
-The ordinary prompt follows the whole queue in file order. **“Implement the next GPU task”** limits selection to the [GPU optimizer section](doc/tasks/README.md#gpu-optimizer) after GLP-12. Read the [GPU contract and test requirements](doc/tasks/gpu/README.md) for those assignments. The two prompts share the same progress record. Do not start a GPU assignment if its prerequisite is missing.
+Choose the scope from the prompt. All three use the same queue. Check prerequisites for the selected sequence.
+
+| Prompt | Selection |
+|---|---|
+| Implement the next task | First unchecked entry in file order |
+| Implement the next GPU task | First unchecked [GPU entry](doc/tasks/README.md#gpu-optimizer) after GLP-12. Read the [GPU contract](doc/tasks/gpu/README.md). |
+| Implement the next Ajax task | First unchecked [AJAX entry](doc/tasks/README.md#ajax-9b) after GLP-16, GLP-17 and GPU-07. Read the [Ajax contract](doc/tasks/ajax/README.md). |
+
+Match the task name regardless of capitalization. An explicit scope can start while unrelated tasks remain open.
 
 1. Read the queue on the latest default branch, or on the shared working branch the user names. Verify that the checkout includes the completed prerequisites. Preserve unrelated work. If every entry in the selected scope is checked, report completion and stop.
 2. Select the **first unchecked** ID in the selected scope. Read its linked prompt, shared contract, relevant fixtures and current tests. Announce the ID and expected result. Check branches and open pull requests for that ID, including work begun in another thread. Resume matching work when appropriate. If a finished change awaits integration, link it and stop. Never duplicate it or skip ahead.
