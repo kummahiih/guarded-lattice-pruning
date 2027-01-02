@@ -1,2 +1,9 @@
-# The exact GLP library and its unit tests use only the Python standard library.
-# Python 3.10 or newer is required. No third-party packages are needed.
+# Optional CPU numerical backend and tests. The exact suite needs no packages.
+# PyPI wheel hashes for Linux x86-64 (glibc 2.27+), CPython 3.12, 3.13 and 3.14.
+# https://pypi.org/project/numpy/2.6.0/#files
+--only-binary=:all:
+--require-hashes
+numpy==2.6.0 \
+    --hash=sha256:9c1737987e8ec612b39a357447e3a6a4d5dbb385b05aa234ea913b2dacd3ecf4 \
+    --hash=sha256:f70aa880e06c55d07ad9b0575a524204309cbe16e19daf37c15e064e397f4e78 \
+    --hash=sha256:36bd76d5de4638a9e9557e867de74853b309235e7fb4861a41ad8cc88b8c800a
