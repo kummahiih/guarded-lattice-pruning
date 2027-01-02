@@ -215,6 +215,8 @@ The manifest tests need permission to create hard links and symbolic links in a 
 
 ### Optional FP64 tests
 
+The [FP64 scoring and curve example](doc/results/glp-20/README.md) shows how to rank groups, score a supplied order and return weights at selected budgets.
+
 [requirements.txt](requirements.txt) pins NumPy for standard CPython 3.12–3.14 on Linux x86-64 with glibc 2.27 or newer. PyTorch is separate. The published wheel hashes alone do not satisfy the [CPU environment review](doc/results/glp-18/README.md).
 
 With the approved virtual environment active and pip configured for its offline wheelhouse, run from the repository root.
