@@ -5,13 +5,23 @@ The raw moment is reusable across masks and damping choices. Import this module
 only in the numerical profile. The exact package has no dependency on it.
 """
 
+from collections.abc import Mapping
+from contextlib import contextmanager
 import math
 from numbers import Real
+from types import MappingProxyType
 from typing import NamedTuple
 
 import numpy as np
 
+from ._fp64_plan import check_workspace, plan_sweeps, score_tiles
+from ._score_order import rank_scores
+from .geometry import coordinates, validate_groups
 from .reconstruction import _partition
+
+
+_EPS = float(np.finfo(np.float64).eps)
+_DEFAULT_CAP = 1 << 30
 
 
 class Moment(NamedTuple):
@@ -90,7 +100,34 @@ def calibration_moment(batches, *, chunk_rows=256) -> Moment:
     return Moment(total, count)
 
 
-def _metric(raw, damping, tolerance):
+@contextmanager
+def _checked_arithmetic():
+    try:
+        with np.errstate(over="raise", invalid="raise", divide="raise"):
+            yield
+    except (FloatingPointError, np.linalg.LinAlgError) as exc:
+        raise ValueError("unreliable FP64 arithmetic or factorization") from exc
+
+
+def _layer(W, H, damping):
+    if isinstance(damping, bool) or not isinstance(damping, Real):
+        raise TypeError("damping must be a real number")
+    try:
+        eta = float(damping)
+    except OverflowError as exc:
+        raise ValueError("damping outside FP64 range") from exc
+    if not math.isfinite(eta) or damping < 0 or (damping and not eta):
+        raise ValueError("damping must be finite and nonnegative in FP64")
+
+    weights = _matrix(W, "W")
+    raw = _matrix(H, "H")
+    width = weights.shape[1]
+    if not len(weights) or raw.shape != (width, width):
+        raise ValueError("expected nonempty m-by-d weights and a d-by-d moment")
+    return weights, raw, eta
+
+
+def _symmetric(raw, tolerance):
     # Measure skew before symmetric cleanup, relative to the data's own scale.
     scale = np.max(np.abs(raw))
     if not scale:
@@ -101,13 +138,16 @@ def _metric(raw, damping, tolerance):
     if skew:
         raw = raw * 0.5 + raw.T * 0.5
 
+    return raw, skew
+
+
+def _spectrum(raw, damping, tolerance, rank_tol):
     # A shift moves every eigenvalue by eta. Check raw PSD separately so
     # damping cannot disguise an indefinite input as a valid Gram matrix.
     spectrum = _finite(np.linalg.eigvalsh(raw), "moment spectrum")
     low, high = spectrum[0], spectrum[-1]
     if high <= 0 or low < -tolerance * high:
         raise ValueError("raw moment must be positive semidefinite")
-    rank_tol = max(math.sqrt(np.finfo(np.float64).eps), tolerance)
     raw_rank = int(np.count_nonzero(spectrum > rank_tol * high))
     rcond = float((low + damping) / (high + damping))
     if rcond <= rank_tol:
@@ -116,11 +156,30 @@ def _metric(raw, damping, tolerance):
             f"rcond {rcond:g}, cutoff {rank_tol:g})"
         )
 
-    metric = raw.copy()
-    metric.flat[::len(raw) + 1] += damping
-    factor = _finite(np.linalg.cholesky(metric), "moment factor")
-    pivot = float(np.min(factor.diagonal()) ** 2 / np.max(metric.diagonal()))
-    return raw, metric, raw_rank, rank_tol, rcond, pivot, skew
+    return raw_rank, rcond
+
+
+def _cholesky(matrix, tolerance):
+    factor = _finite(np.linalg.cholesky(matrix), "Cholesky factor")
+    smallest = np.min(factor.diagonal())
+    pivot = float(smallest ** 2 / np.max(matrix.diagonal()))
+    if smallest <= 0 or not math.isfinite(pivot) or pivot <= tolerance:
+        raise ValueError("unreliable Cholesky pivot")
+    return factor, pivot
+
+
+def _check_solve(block, stored, rhs, tolerance):
+    # Check each RHS separately so a large column cannot hide a bad solve.
+    residual = np.max(np.abs(block @ stored - rhs), axis=0)
+    scale = (np.linalg.norm(block, ord=np.inf) * np.max(np.abs(stored), axis=0)
+             + np.max(np.abs(rhs), axis=0))
+    _finite(scale, "residual scale")
+    # With a zero RHS and zero adjustment the residual is exactly zero.
+    errors = residual / np.where(scale == 0, 1.0, scale)
+    error = float(np.max(_finite(errors, "backward error")))
+    if error > tolerance:
+        raise ValueError(f"unreliable solve (backward error {error:g})")
+    return float(np.max(residual)), error
 
 
 def _solve(weights, metric, retained, removed, tolerance):
@@ -135,19 +194,19 @@ def _solve(weights, metric, retained, removed, tolerance):
     _finite(rhs, "right hand side")
     fitted = _finite(original + np.linalg.solve(block, rhs).T, "solution")
 
-    # Audit the adjustment actually stored, separately for each output.
-    # A large output must not hide a failed solve in another column.
-    stored = (fitted - original).T
-    residual = np.max(np.abs(block @ stored - rhs), axis=0)
-    scale = (np.linalg.norm(block, ord=np.inf) * np.max(np.abs(stored), axis=0)
-             + np.max(np.abs(rhs), axis=0))
-    _finite(scale, "residual scale")
-    # With a zero RHS and zero adjustment the residual is exactly zero.
-    errors = residual / np.where(scale == 0, 1.0, scale)
-    error = float(np.max(_finite(errors, "backward error")))
-    if error > tolerance:
-        raise ValueError(f"unreliable solve (backward error {error:g})")
-    return fitted, float(np.max(residual)), error
+    residual, error = _check_solve(block, (fitted - original).T, rhs, tolerance)
+    return fitted, residual, error
+
+
+def _objectives(difference, raw, eta):
+    """Measure the zero-padded residual of the actual stored fit."""
+    raw_loss = float(np.sum((difference @ raw) * difference))
+    optimized = raw_loss
+    if eta:
+        optimized += float(np.sum((math.sqrt(eta) * difference) ** 2))
+    if not math.isfinite(optimized) or raw_loss < 0:
+        raise ValueError("unreliable residual loss")
+    return raw_loss, optimized
 
 
 def refit(W, H, deleted, *, damping=0.0) -> Fit:
@@ -163,40 +222,244 @@ def refit(W, H, deleted, *, damping=0.0) -> Fit:
     The audit includes the largest absolute equation residual and smallest
     squared Cholesky diagonal relative to the largest diagonal of the metric.
     """
-    if isinstance(damping, bool) or not isinstance(damping, Real):
-        raise TypeError("damping must be a real number")
-    try:
-        eta = float(damping)
-    except OverflowError as exc:
-        raise ValueError("damping outside FP64 range") from exc
-    if not math.isfinite(eta) or damping < 0 or (damping and not eta):
-        raise ValueError("damping must be finite and nonnegative in FP64")
-
-    weights = _matrix(W, "W")
-    raw = _matrix(H, "H")
-    width = weights.shape[1]
-    if not len(weights) or raw.shape != (width, width):
-        raise ValueError("expected nonempty m-by-d weights and a d-by-d moment")
-    retained, removed = _partition(width, deleted)
-    tolerance = 64 * width * np.finfo(np.float64).eps
-    try:
-        with np.errstate(over="raise", invalid="raise", divide="raise"):
-            weights = _finite(weights.astype(np.float64, copy=False), "weights")
-            raw = _finite(raw.astype(np.float64, copy=False), "moment")
-            raw, metric, rank, cutoff, rcond, pivot, skew = _metric(raw, eta, tolerance)
-            fitted, residual, error = _solve(weights, metric, retained, removed, tolerance)
-
-            # Evaluate the actual compact fit, zero-padded in raw coordinates.
-            difference = weights.copy()
-            difference[:, retained] -= fitted
-            raw_loss = float(np.sum((difference @ raw) * difference))
-            optimized = raw_loss
-            if eta:
-                optimized += float(np.sum((math.sqrt(eta) * difference) ** 2))
-            if not math.isfinite(optimized) or raw_loss < 0:
-                raise ValueError("unreliable residual loss")
-    except (FloatingPointError, np.linalg.LinAlgError) as exc:
-        raise ValueError("unreliable FP64 refit") from exc
+    weights, raw, eta = _layer(W, H, damping)
+    retained, removed = _partition(len(raw), deleted)
+    tolerance = 64 * len(raw) * _EPS
+    cutoff = max(math.sqrt(_EPS), tolerance)
+    with _checked_arithmetic():
+        weights = _finite(weights.astype(np.float64, copy=False), "weights")
+        raw = _finite(raw.astype(np.float64, copy=False), "moment")
+        raw, skew = _symmetric(raw, tolerance)
+        rank, rcond = _spectrum(raw, eta, tolerance, cutoff)
+        metric = raw.copy()
+        metric.flat[::len(raw) + 1] += eta
+        pivot = _cholesky(metric, tolerance)[1]
+        fitted, residual, error = _solve(weights, metric, retained, removed, tolerance)
+        difference = weights.copy()
+        difference[:, retained] -= fitted
+        raw_loss, optimized = _objectives(difference, raw, eta)
 
     audit = RefitAudit(rank, cutoff, rcond, pivot, skew, residual, error, tolerance)
     return Fit(retained, fitted, raw_loss, optimized, eta, audit)
+
+
+class PassAudit(NamedTuple):
+    """One full Cholesky per pass. The spectrum check is an optional extra."""
+
+    workspace_bytes: int
+    min_relative_pivot: float
+    reciprocal_condition: float
+    relative_tolerance: float
+    spectrum_check: bool
+    uncertain_groups: tuple[tuple[int, ...], ...] = ()
+    uncertain_ranks: tuple[int, ...] = ()
+
+
+class StaticScores(NamedTuple):
+    order: tuple[int, ...]
+    scores: tuple[float, ...]
+    audit: PassAudit
+
+
+class LossCurve(NamedTuple):
+    order: tuple[int, ...]
+    losses: tuple[float, ...]
+    fits: Mapping[int, Fit]
+    audit: PassAudit
+
+
+def _triangular(lower, rhs, *, transpose=False):
+    """Solve with the existing factor by substitution, without an LU refactor."""
+    result = rhs.copy()
+    matrix = lower
+    if transpose:
+        matrix = lower.T[::-1, ::-1]
+        result = result[::-1]
+    # Use matrix products for the already completed panels. NumPy's generic
+    # solve would factor the entire triangular system for each right hand side.
+    for start in range(0, len(matrix), 64):
+        stop = min(start + 64, len(matrix))
+        if start:
+            result[start:stop] -= matrix[start:stop, :start] @ result[:start]
+        for i in range(start, stop):
+            if i > start:
+                result[i] -= matrix[i, start:i] @ result[start:i]
+            result[i] /= matrix[i, i]
+    return _finite(result[::-1] if transpose else result, "triangular solution")
+
+
+def _eigenvalue_floor(lower):
+    """Bound the smallest eigenvalue of L L.T using two comparison solves.
+
+    Replacing off-diagonal entries by negative magnitudes bounds the absolute
+    inverse of each triangular factor. Applying both bounds to ones bounds
+    the maximum absolute row sum of the inverse, without constructing it.
+    """
+    v = np.ones(len(lower))
+    with np.errstate(over="ignore", invalid="ignore"):
+        for i, row in enumerate(lower):
+            v[i] = (1 + np.abs(row[:i]) @ v[:i]) / row[i]
+        for i in reversed(range(len(lower))):
+            v[i] = (v[i] + np.abs(lower[i + 1:, i]) @ v[i + 1:]) / lower[i, i]
+    return 1.0 / float(v.max()) if np.isfinite(v).all() else 0.0
+
+
+def _pass_factor(raw, eta, outputs, workspace):
+    tolerance = 64 * len(raw) * _EPS
+    cutoff = max(math.sqrt(_EPS), tolerance)
+    raw, skew = _symmetric(raw, tolerance)
+    metric = raw.copy()
+    metric.flat[::len(raw) + 1] += eta
+    lower, pivot = _cholesky(metric, tolerance)
+
+    # A lower bound above eta certifies positive raw eigenvalues in exact
+    # arithmetic. When inconclusive, use the direct evaluator's rank policy.
+    floor = _eigenvalue_floor(lower)
+    ceiling = np.linalg.norm(metric, ord=np.inf)
+    check = bool(floor <= eta + cutoff * ceiling)
+    if check:
+        rank, rcond = _spectrum(raw, eta, tolerance, cutoff)
+    else:
+        rank, rcond = len(raw), float(floor / ceiling)
+    relative = 64 * max(len(raw), outputs) * _EPS / rcond
+    if not 0 <= relative < 1:
+        raise ValueError("unreliable FP64 comparison tolerance")
+    audit = PassAudit(workspace, pivot, rcond, relative, check)
+    fit_audit = RefitAudit(rank, cutoff, rcond, pivot, skew, 0., 0., tolerance)
+    return raw, metric, lower, audit, fit_audit
+
+
+def _score_blocks(weights, lower, groups, tolerance):
+    d = weights.shape[1]
+    b = len(groups[0])
+    if len(groups) == 1:
+        yield float(np.sum((weights @ lower) ** 2))
+        return
+
+    # Limit the solve to whole groups, never a full identity. Each group
+    # needs only the matching Gram block of Z = L^-1 E_J.
+    for batch in score_tiles(groups):
+        ids = coordinates(batch, range(len(batch)))
+        rhs = np.zeros((d, len(ids)))
+        rhs[ids, np.arange(len(ids))] = 1.
+        z = _triangular(lower, rhs)
+        _check_solve(lower, z, rhs, tolerance)
+        for j, group in enumerate(batch):
+            columns = z[:, j * b:(j + 1) * b]
+            precision = _finite(columns.T @ columns, "precision block")
+            target = weights[:, group].T
+            if b == 1:
+                if precision[0, 0] <= 0:
+                    raise ValueError("invalid scalar precision")
+                solved = target / math.sqrt(precision[0, 0])
+            else:
+                block, _ = _cholesky(precision, tolerance)
+                solved = _triangular(block, target)
+                _check_solve(block, solved, target, tolerance)
+            yield float(np.sum(solved ** 2))
+
+
+def shared_static_order(
+    W, H, groups, *, damping=0.0, max_workspace_bytes=_DEFAULT_CAP,
+) -> StaticScores:
+    """Rank joint deletion scores on raw H plus explicit damping.
+
+    One full factor serves all groups. Scores keep original label order.
+    Within each reported uncertainty band, use the original group IDs.
+    """
+    weights, raw, eta = _layer(W, H, damping)
+    groups = validate_groups(groups, len(raw))
+    size = check_workspace(weights.shape, groups, max_workspace_bytes)
+    with _checked_arithmetic():
+        weights = _finite(weights.astype(np.float64, copy=False), "weights")
+        raw = _finite(raw.astype(np.float64, copy=False), "moment")
+        _, _, lower, audit, fit_audit = _pass_factor(raw, eta, len(weights), size)
+        scores = tuple(_score_blocks(weights, lower, groups, fit_audit.tolerance))
+        for group, score in zip(groups, scores, strict=True):
+            if score == 0 and np.any(weights[:, group]):
+                raise ValueError("nonzero group score underflow")
+        order, uncertain = rank_scores(scores, audit.relative_tolerance)
+        return StaticScores(order, scores, audit._replace(uncertain_groups=uncertain))
+
+
+def _prefix_fit(weights, raw, metric, lower, perm, p, eta, audit):
+    """Solve for V - W_T with the leading triangle of the shared factor."""
+    fitted = weights[:, :p].copy()
+    if 0 < p < len(perm):
+        # Form the normal RHS before either triangular solve. This preserves
+        # cancellations that can be lost when summing transformed columns.
+        rhs = metric[:p, p:] @ weights[:, p:].T
+        block = lower[:p, :p]
+        intermediate = _triangular(block, rhs)
+        fitted += _triangular(block, intermediate, transpose=True).T
+        residual, error = _check_solve(
+            metric[:p, :p], (fitted - weights[:, :p]).T, rhs, audit.tolerance,
+        )
+        audit = audit._replace(residual_norm=residual, backward_error=error)
+
+    difference = weights.copy()
+    difference[:, :p] -= fitted
+    raw_loss, optimized = _objectives(difference, raw, eta)
+    kept = perm[:p]
+    return Fit(tuple(sorted(kept)), fitted[:, np.argsort(kept)], raw_loss, optimized, eta, audit)
+
+
+def _sweep_order(weights, raw, eta, groups, order, budgets, size):
+    perm = coordinates(groups, reversed(order))
+    b = len(groups[0])
+    weights = weights[:, perm]
+    raw, metric, lower, audit, fit_audit = _pass_factor(
+        raw[np.ix_(perm, perm)], eta, len(weights), size,
+    )
+    # Each deleted prefix is a tail in this order. Adding from the tail
+    # preserves small losses that disappear when subtracting large totals.
+    energy = np.sum((weights @ lower) ** 2, axis=0)
+    tails = _finite(np.cumsum(energy[::-1])[b - 1::b], "prefix losses")
+    nonzero = np.any(weights.reshape(len(weights), len(groups), b), axis=(0, 2))
+    if np.any((tails == 0) & nonzero[::-1]):
+        raise ValueError("nonzero prefix loss underflow")
+    losses = (0., *tails.tolist())
+    uncertain = tuple(
+        r for r in range(1, len(losses))
+        if losses[r] - losses[r - 1] <= audit.relative_tolerance * losses[r]
+    )
+    fits = {}
+    for r in budgets:
+        fit = _prefix_fit(weights, raw, metric, lower, perm, len(perm) - r * b, eta, fit_audit)
+        if not math.isclose(fit.optimized_loss, losses[r], rel_tol=audit.relative_tolerance):
+            raise ValueError("stored fit disagrees with prefix energy")
+        fits[r] = fit
+    audit = audit._replace(uncertain_ranks=uncertain)
+    return LossCurve(order, losses, MappingProxyType(fits), audit)
+
+
+def sweep_orders(
+    W, H, groups, orders, budgets=(), *, damping=0.0, max_workspace_bytes=_DEFAULT_CAP,
+) -> tuple[LossCurve, ...]:
+    """Score each distinct order once, sharing results for duplicate orders.
+
+    Budgets count deleted groups. Only requested ranks have compact fits.
+    The memory cap covers planned numeric buffers across the whole request.
+    """
+    weights, raw, eta = _layer(W, H, damping)
+    groups = validate_groups(groups, len(raw))
+    orders, requested, size = plan_sweeps(
+        weights.shape, groups, orders, budgets, max_workspace_bytes,
+    )
+    distinct = dict.fromkeys(orders)
+    with _checked_arithmetic():
+        weights = _finite(weights.astype(np.float64, copy=False), "weights")
+        raw = _finite(raw.astype(np.float64, copy=False), "moment")
+        for order in distinct:
+            distinct[order] = _sweep_order(weights, raw, eta, groups, order, requested, size)
+    return tuple(distinct[order] for order in orders)
+
+
+def sweep_losses(
+    W, H, groups, order, budgets=(), *, damping=0.0, max_workspace_bytes=_DEFAULT_CAP,
+) -> LossCurve:
+    """Return all optimized losses and only the requested fits for one order."""
+    return sweep_orders(
+        W, H, groups, (order,), budgets, damping=damping,
+        max_workspace_bytes=max_workspace_bytes,
+    )[0]
