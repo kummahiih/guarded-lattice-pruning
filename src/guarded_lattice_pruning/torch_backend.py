@@ -34,6 +34,7 @@ class TorchPolicy(NamedTuple):
     caller-owned batches and other resident storage in host_workspace_bytes
     or other_model_bytes. Reserve backend scratch in the memory policy.
     CPU execution uses the host cap and needs no GPU.
+    window_batch caps the number of local matrices in a factorization batch.
     """
 
     device: str
@@ -42,6 +43,7 @@ class TorchPolicy(NamedTuple):
     chunk_rows: int = 256
     stage_from_cpu: bool = False
     rhs_width: int = 256
+    window_batch: int = 256
 
 
 class MomentAudit(NamedTuple):
@@ -65,6 +67,7 @@ def _target(policy):
     _check_policy(policy.memory)
     _check_integer("chunk_rows", policy.chunk_rows, 1)
     _check_integer("rhs_width", policy.rhs_width, 1)
+    _check_integer("window_batch", policy.window_batch, 1)
     if policy.dtype != torch.float64:
         raise ValueError("the tensor backend requires FP64")
     if type(policy.stage_from_cpu) is not bool:
@@ -474,7 +477,7 @@ def _mask_blocks(batch, failed):
     batch.diagonal(dim1=1, dim2=2).masked_fill_(failed[:, None], 1.0)
 
 
-def _joint_scores(blocks, weights, tolerance):
+def _checked_blocks(blocks, tolerance):
     # Sanitize nonfinite inputs before Cholesky. Keep failures on device
     # until all scores can be checked together at the host boundary.
     failed = ~torch.isfinite(_block_max(blocks))
@@ -487,7 +490,11 @@ def _joint_scores(blocks, weights, tolerance):
     failed.logical_or_(~torch.isfinite(_block_max(lower)))
     failed.logical_or_(pivot <= (scale * tolerance).sqrt())
     _mask_blocks(lower, failed)
+    return lower, failed
 
+
+def _joint_scores(blocks, weights, tolerance):
+    lower, failed = _checked_blocks(blocks, tolerance)
     # P_JJ = C C.T. One triangular solve gives Y = C^-1 W_J.T, whose
     # squared Frobenius norm is the joint deletion score.
     solved = torch.linalg.solve_triangular(lower, weights, upper=False)
@@ -716,6 +723,7 @@ def plan(
     *,
     policy: TorchPolicy,
     candidate=None,
+    window_size: int | None = None,
     guard: str = "two_pass",
     numerical: NumericalPolicy = NumericalPolicy(),
     damping: float = 0.0,
@@ -723,8 +731,10 @@ def plan(
     export_dtype: torch.dtype = torch.float64,
     profile: bool = False,
 ):
-    """Guard all ranks of a supplied order, or use static scoring alone.
+    """Guard a supplied order or restricted windows, or use static scoring alone.
 
+    Set window_size to 1–8 for consecutive conditional windows instead of
+    supplying a candidate. The full layer determines all guarded losses.
     Pass raw H and explicit damping. Loss curves concern FP64 optimization.
     fits[r].optimized_loss evaluates the coefficients actually exported at r.
     A numerical comparison is evidence for this layer and policy only.
@@ -735,5 +745,5 @@ def plan(
     return build_plan(
         W, H, groups, budgets, policy=policy, candidate=candidate, guard=guard,
         numerical=numerical, damping=damping, bias=bias, export_dtype=export_dtype,
-        profile=profile,
+        profile=profile, window_size=window_size,
     )

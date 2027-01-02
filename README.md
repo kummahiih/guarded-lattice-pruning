@@ -197,7 +197,11 @@ On a reviewed CUDA device, run the same example with an explicit target.
 gpu = example("cuda:0")
 ```
 
-Expect order `(0, 1, 2)`, retained column `(2,)` and loss near `38/9`. With `guard="segment"` the loss is 23. Omit `candidate` for static scoring alone. A CUDA request fails if its device is unavailable.
+Expect order `(0, 1, 2)`, retained column `(2,)` and loss near `38/9`. With `guard="segment"` the loss is 23. Omit both `candidate` and `window_size` for static scoring alone. A CUDA request fails if its device is unavailable.
+
+To generate a restricted challenger, replace `candidate=(1, 0, 2)` with `window_size=3` in the example. The planner splits the static order into consecutive windows of 1–8 whole groups. Earlier deletions condition each window, and the original weight columns determine its scales. The guard scores the resulting order on the full layer. A local refinement makes no global optimality claim.
+
+`TorchPolicy.window_batch` limits the number of subset matrices factored together. The memory planner may reduce it further. Inspect `result.audit.windows` for the batch limit used, the number of subsets including empty sets, and `fallbacks`, a mapping from zero-based window numbers to reasons. A zero scale, failed subset factor or unresolved comparison keeps that window in static order. Equal minima use original group IDs.
 
 Pass the raw moment and set `damping` explicitly. Each distinct order needs one sweep. Shared masks use the static loss. Close comparisons get two direct fits and unresolved ranks veto the challenger. `audit.numerical` records the effective relative and absolute tolerances, including the FP64 conditioning allowance. These comparisons concern calibration on this layer only.
 

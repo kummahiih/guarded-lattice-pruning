@@ -241,6 +241,49 @@ class WorkspaceTests(unittest.TestCase):
                 self.assertNotIn("identity", buffers)
                 self.assertNotIn("blocks", buffers)
 
+    def test_windows_batch_cap_uses_only_one_local_rank(self):
+        # Two complete windows of eight, then three groups on their own.
+        for groups, size, expected in ((19, 8, 2 * 70), (3, 8, 3), (19, 1, 19)):
+            with self.subTest(groups=groups, size=size):
+                plan = estimate_workspace(
+                    "windows", groups, 2, policy=DESKTOP, window_size=size, rhs_width=1000,
+                )
+                self.assertTrue(plan.accepted)
+                self.assertEqual(plan.rhs_width, expected)
+                side = min(groups, size)
+                self.assertEqual(plan.additional_gpu["subset_factors"], 8 * expected * side**2)
+        capped = estimate_workspace("windows", 19, 2, policy=DESKTOP, window_size=8, rhs_width=5)
+        self.assertEqual(capped.rhs_width, 5)
+        self.assertEqual(capped.additional_gpu["rank_costs"], 5 * 70 * 8)
+
+    def test_windows_tile_fits_cpu_or_cuda_and_charges_resident_inputs_once(self):
+        # Six pairs. H, gathered H, factor, weights, two permutations, log
+        # norms and summaries use 4128 bytes. One tile slot uses four 6x6
+        # blocks, 21 int64 indices, 3 costs and 38 reduction elements.
+        fixed, unit = 4128, (4 * 36 + 21 + 3 + 38) * 8
+        resident = (12 * 12 + 12 * 2) * 8
+        options = dict(group_width=2, window_size=3, resident_inputs=("moment", "weights"))
+        for device in ("cpu", "cuda"):
+            for count, shortfall in ((2, 0), (2, 1), (1, 1)):
+                with self.subTest(device=device, count=count, shortfall=shortfall):
+                    limit = fixed + unit * count - shortfall
+                    policy = MemoryPolicy(
+                        free_gpu_bytes=limit - resident,
+                        host_cap_bytes=limit if device == "cpu" else 384,
+                    )
+                    plan = estimate_workspace("windows", 12, 2, device=device, policy=policy, **options)
+                    self.assertEqual(plan.accepted, limit >= fixed + unit)
+                    self.assertEqual(plan.rhs_width, max(1, count - shortfall))
+                    used = plan.host_bytes if device == "cpu" else plan.total_gpu_bytes
+                    self.assertEqual(used, fixed + unit * plan.rhs_width)
+                    if not plan.accepted:
+                        self.assertIn("by 1 byte", plan.reasons[0])
+                    if device == "cpu":
+                        self.assertEqual(plan.total_gpu_bytes, 0)
+                    else:
+                        self.assertEqual(plan.additional_gpu_bytes, used - resident)
+                        self.assertEqual(plan.host_bytes, (12 + 12 + 4 * 6) * 8)
+
     def test_curve_tiles_output_rows(self):
         for free, expected in ((10000, 6), (872, 3), (871, 2)):
             with self.subTest(free=free):
@@ -352,6 +395,8 @@ class WorkspaceTests(unittest.TestCase):
             dict(budgets=(5,)), dict(resident_inputs=("weights", "weights")),
             dict(stage="moment", resident_inputs=("moment",)),
             dict(stage="scores", group_width=2, rhs_width=1),
+            dict(stage="windows", window_size=0), dict(stage="windows", window_size=9),
+            dict(stage="windows", window_size=1, budgets=(1,)), dict(window_size=3),
             dict(stage="curve", budgets=(1,)),
             dict(stage="moment", device="auto"), dict(stage="curve", device="cuda:0"),
             dict(stage="scores", device="cpu", group_width=2, rhs_width=1),
@@ -360,6 +405,8 @@ class WorkspaceTests(unittest.TestCase):
                 estimate_workspace(**(params | changes))
         for changes in (
             dict(inputs=True), dict(outputs=2.0), dict(budgets=(1, True)), dict(policy=None),
+            dict(stage="windows"), dict(stage="windows", window_size=True),
+            dict(stage="windows", window_size=1.0),
         ):
             with self.subTest(changes=changes), self.assertRaises(TypeError):
                 estimate_workspace(**(params | changes))

@@ -12,9 +12,11 @@ Leave 1 GiB free and allow 256 MiB for solver scratch.
 """
 
 from collections.abc import Iterable, Mapping
+from math import comb
 from types import MappingProxyType
 from typing import NamedTuple
 
+from .filtration import _validate_window_size
 from .planner import _requested_budgets
 
 
@@ -131,6 +133,7 @@ def estimate_workspace(
     rows: int | None = None,
     chunk_rows: int = 256,
     rhs_width: int = 256,
+    window_size: int | None = None,
     resident_inputs: Iterable[str] = (),
     budgets: Iterable[int] = (),
     retention: str = "retain",
@@ -143,6 +146,9 @@ def estimate_workspace(
       Omit rows for an unknown stream length.
     * scores solves for whole groups of identity columns at a time. For one
       group covering all inputs, rhs_width tiles the output rows of W @ L.
+    * windows requires a window_size of 1–8 groups. rhs_width caps both
+      simultaneous conditional windows and same-rank subset matrices. A
+      shorter final window is processed separately. Logs use FP64.
     * curve and refit gather one order and tile the output rows. Allow full
       square work buffers even for a small retained system. Indices are int64.
       A curve stores one energy per input and one loss per rank, including zero.
@@ -157,8 +163,10 @@ def estimate_workspace(
     Include any other persistent host copies or unlisted overhead in policy.
     A successful estimate does not reserve memory or guarantee allocation.
     """
-    if stage not in ("moment", "scores", "curve", "refit"):
+    if stage not in ("moment", "scores", "windows", "curve", "refit"):
         raise ValueError("unknown optimizer stage")
+    if stage != "windows" and window_size is not None:
+        raise ValueError("only windows accepts window_size")
     if device not in ("cpu", "cuda"):
         raise ValueError("device must be 'cuda' or 'cpu'")
     if precision not in ("fp64", "fp32"):
@@ -202,7 +210,7 @@ def estimate_workspace(
     gpu.update(new_inputs)
 
     # Each stage has just one variable tile dimension. Count fixed storage
-    # once and express each tile buffer in bytes per row or RHS column.
+    # once and express each tile buffer in bytes per row, column or matrix.
     multiple = 1
     host_unit = {}
     if stage == "moment":
@@ -231,6 +239,31 @@ def estimate_workspace(
                 "blocks": group_width * size, "block_factors": group_width * size,
                 "gathered_weights": outputs * size, "block_solutions": outputs * size,
             }
+    elif stage == "windows":
+        _validate_window_size(window_size)
+        q = min(window_size, groups)
+        h = q * group_width
+        # A rank contains at most 70 subsets per eight-group window. Only
+        # charge that rank, with each matrix bounded by the largest block.
+        subsets = comb(q, q // 2)
+        width = min(rhs_width, (groups // q) * subsets)
+        assumptions = (
+            f"One forward factor, up to {q} groups per window, one subset rank at a time.",
+        )
+        gpu.update(gathered_moment=square, column_logs=8 * inputs, sorted_indices=8 * inputs,
+                   summaries=4 * 8 * groups)
+        if device == "cuda":
+            host.update(sorted_indices=gpu["sorted_indices"], summaries=gpu["summaries"])
+        block = h * h * size
+        gpu_unit = {
+            "window_factors": block, "conditional": block,
+            "subset_matrices": block, "subset_factors": block,
+            # Window and subset positions, local group IDs and coordinates.
+            "subset_indices": 8 * (3 + 2 * q + 2 * h),
+            "rank_costs": 8 * subsets,
+            # Scales, pivots, logs, status and the minimum/runner-up scan.
+            "reductions": 8 * (4 * h + 8 + 2 * subsets),
+        }
     else:
         assumptions = ("One order, full gathered moment and factor, tiled output rows.",)
         width = min(outputs, rhs_width)
