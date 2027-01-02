@@ -5,6 +5,28 @@
   "platform": "manylinux_2_28_x86_64",
   "abi": "cp314",
   "evidence": "Contributor-reported desktop metadata and earlier GPU-03 test log. Platform and ABI describe the candidate wheel set. No installed artifact digest or signature was verified.",
+  "virtual_environment": {
+    "version": "3.14.4",
+    "include_system_site_packages": false,
+    "reported_pth_files": ["distutils-precedence.pth"]
+  },
+  "reported_os_packages": {
+    "amd64": {
+      "libc6": "2.43-2ubuntu2.9",
+      "libexpat1": "2.7.4-1ubuntu0.6",
+      "libnvidia-compute-595": "595.112.13-0ubuntu0.26.04.1",
+      "libpython3.14-stdlib": "3.14.4-1ubuntu0.2",
+      "libssl3t64": "3.5.5-1ubuntu3.8",
+      "nvidia-driver-595-open": "595.112.13-0ubuntu0.26.04.1",
+      "python3.14": "3.14.4-1ubuntu0.2",
+      "python3.14-minimal": "3.14.4-1ubuntu0.2"
+    },
+    "i386": {
+      "libc6": "2.43-2ubuntu2.9",
+      "libexpat1": "2.7.4-1ubuntu0.6",
+      "libnvidia-compute-595": "595.112.13-0ubuntu0.26.04.1"
+    }
+  },
   "holds": [
     "No authenticated interpreter, installer, wheel receipts or complete native inventory.",
     "Published candidate hashes have not been bound to installed files.",

@@ -239,3 +239,17 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(len(rows), 29)
         digest = sha256("\n".join(sorted(rows)).encode("ascii")).hexdigest()
         self.assertEqual(digest, "1fb1c2618aff553a819a00633dd9cddae7c06322ffaa04561e5b27a77ce58ec4")
+
+    def test_desktop_package_revisions_agree_with_the_module_and_venv(self):
+        desktop = json.loads(TARGET.with_name("desktop.json").read_text(encoding="utf-8"))
+        packages = desktop["reported_os_packages"]
+        native = packages["amd64"]
+        driver = desktop["cuda"]["driver"]["version"]
+        self.assertEqual(native["nvidia-driver-595-open"], native["libnvidia-compute-595"])
+        self.assertEqual(native["nvidia-driver-595-open"].split("-")[0], driver)
+        python = desktop["virtual_environment"]["version"]
+        self.assertEqual(python, desktop["artifacts"]["python"]["version"])
+        for name in ("python3.14", "python3.14-minimal", "libpython3.14-stdlib"):
+            self.assertEqual(native[name].split("-")[0], python)
+        for name, revision in packages["i386"].items():
+            self.assertEqual(revision, native[name])
