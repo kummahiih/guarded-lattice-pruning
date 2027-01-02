@@ -1,8 +1,22 @@
 # GLP-25 · Offline rehearsal
 
-**Development only.** The worker passed all 358 standard-library tests and all 68 numerical tests without skips using CPython 3.12.16 and NumPy 2.3.5. The default model suite stopped at the GLP-22 hold. The desktop mode reached the missing Torch import on the worker. Both ran zero model tests. No pretrained inputs were acquired or measured.
+**All three desktop tests passed twice** at [`2877c0c`](https://github.com/kummahiih/guarded-lattice-pruning/commit/2877c0c30060f75f768c7d6a8005970837886240). The contributor reported no skips and nine successful offline reloads per run. The two suite durations, 18.242 s and 18.254 s, include setup, serialization and subprocess launches. They cannot establish inference speed.
 
-## Desktop check
+## Desktop results
+
+The [generated two-block BERT tests](../../../tests_optional/models/test_minilm_trial.py) used invented token IDs. All seven deletion requests rounded to the same retained width of eight. Each run reloaded the original and eight smaller exports in fresh stock processes. All 39 tensors loaded each time. The eight reduced cases covered static, raw and guarded window and reversal orders, and recomputed greedy. Both runs reported identical counts and file sizes.
+
+| Measurement | Original | Each reduced export | Saved |
+|---|---:|---:|---:|
+| FFN width per block | 12 | 8 | 4 |
+| Parameters | 1,720 | 1,584 | 136 (7.91%) |
+| Safetensors bytes | 10,720 | 10,176 | 544 |
+| Configuration bytes | 218 | 217 | 1 |
+| Total file bytes | 10,938 | 10,393 | 545 (4.98%) |
+
+Each removed channel saves eight producer weights, one bias and eight consumer weights. Removing four channels in both blocks eliminates 136 FP32 parameters. The other two tests confirmed that a failed reload stops scoring and that the runner rejects overlapping input IDs before fitting.
+
+## Reproduce the desktop check
 
 Use the same Python environment that passed the [GLP-23 BERT tests](../glp-23/README.md). Run from the repository root.
 
@@ -12,9 +26,11 @@ GLP25_LOCAL_DEV=1 PYTHONPATH=src python3 -B -m unittest discover \
   -s tests_optional/models -p 'test_minilm_trial.py' -v
 ```
 
-The [three tests](../../../tests_optional/models/test_minilm_trial.py) use the generated two-block BERT, invented token IDs and fresh offline stock reloads. All seven requests map to width 8 for this width-12 fixture. Expect nine successful reloads across the original, seven comparison arms and recomputed greedy. The other tests inject a reload failure and an overlapping query. Keep the revision and the full command output, including any traceback. This flag only enables the synthetic fixture.
+The flag only enables the synthetic CPU fixture. The transcripts identify the revision but omit installed package versions.
 
 ## Worker checks
+
+The worker passed all 358 standard-library tests and all 68 numerical tests without skips using CPython 3.12.16 and NumPy 2.3.5. The default model suite stopped at the GLP-22 hold. The desktop mode reached the missing Torch import on the worker. Both ran zero model tests. No pretrained inputs were acquired or measured.
 
 ```sh
 PYTHONPATH=src python3 -B -S -m unittest discover -s tests -p 'test_*.py' -v
