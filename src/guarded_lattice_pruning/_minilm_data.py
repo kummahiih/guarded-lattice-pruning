@@ -1,0 +1,95 @@
+"""Check two verified, read-only SciFact conversions without exposing rows."""
+
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+from typing import NamedTuple
+from unicodedata import normalize
+
+from .artifact_manifest import VerifiedSnapshot, _unique_keys
+
+
+class Split(NamedTuple):
+    name: str
+    count: int
+    sha256: str
+
+
+def _lines(path, count, limit):
+    with path.open("rb") as stream:
+        for i, raw in enumerate(iter(lambda: stream.readline(limit + 1), b"")):
+            if i >= count or len(raw) > limit:
+                raise ValueError("retrieval row or count exceeds limit")
+            yield raw.decode("utf-8").removesuffix("\n").removesuffix("\r")
+
+
+def _records(path, count, seen):
+    records = {}
+    for line in _lines(path, count, 64 << 10):
+        row = json.loads(line, object_pairs_hook=_unique_keys)
+        if not isinstance(row, dict) or row.keys() != {"id", "text"}:
+            raise ValueError("expected retrieval id and text")
+        key, text = row["id"], row["text"]
+        if (not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", key)
+                or key in records or not isinstance(text, str)):
+            raise ValueError("invalid or duplicate retrieval record")
+        canonical = " ".join(normalize("NFKC", text).casefold().split())
+        digest = sha256(canonical.encode()).hexdigest()
+        if not canonical or not canonical.isprintable() or digest in seen:
+            raise ValueError("invalid or overlapping retrieval text")
+        seen.add(digest)
+        records[key] = digest
+    return records
+
+
+def _judgments(path, count, claims, corpus):
+    pairs = set()
+    for line in _lines(path, count, 512):
+        fields = line.split("\t")
+        if len(fields) != 3 or fields[2] != "1":
+            raise ValueError("expected binary SciFact qrels")
+        query, doc = fields[:2]
+        if query not in claims or doc not in corpus or (query, doc) in pairs:
+            raise ValueError("unknown or duplicate qrels pair")
+        pairs.add((query, doc))
+    return {query for query, _ in pairs}, len(pairs)
+
+
+def _split(name, ids, records):
+    digest = sha256(f"{name}\n".encode())
+    for key in ids:
+        digest.update(f"{key}\t{records[key]}\n".encode())
+    return Split(name, len(ids), digest.hexdigest())
+
+
+def check_splits(data_root: Path, data: VerifiedSnapshot, qrels_root: Path,
+                 qrels: VerifiedSnapshot, *, fixture: bool) -> tuple[Split, ...]:
+    """Reserve the entire corpus for retrieval. Only train claims enter the draw."""
+    if ({f.path: f.role for f in data.files} != {"corpus.jsonl": "corpus", "queries.jsonl": "queries"}
+            or {f.path: f.role for f in qrels.files} != {"train.tsv": "qrels", "test.tsv": "qrels"}):
+        raise ValueError("unexpected retrieval file roles")
+    try:
+        seen = set()
+        corpus = _records(data_root / "corpus.jsonl", 5183, seen)
+        claims = _records(data_root / "queries.jsonl", 1109, seen)
+        train, train_pairs = _judgments(qrels_root / "train.tsv", 919, claims, corpus)
+        test, test_pairs = _judgments(qrels_root / "test.tsv", 339, claims, corpus)
+    except (OSError, UnicodeError, json.JSONDecodeError, RecursionError):
+        raise ValueError("cannot read retrieval rows") from None
+    if corpus.keys() & claims.keys() or train & test or train | test != claims.keys():
+        raise ValueError("overlapping or incomplete retrieval split IDs")
+    if len(train) < 2 or not test or not corpus:
+        raise ValueError("empty retrieval split")
+    actual = len(corpus), len(claims), len(train), train_pairs, len(test), test_pairs
+    if not fixture and actual != (5183, 1109, 809, 919, 300, 339):
+        raise ValueError("unexpected SciFact counts")
+
+    ordered = sorted(train, key=lambda key: sha256(f"2401:{key}".encode()).digest())
+    cutoff, end = (1, 2) if fixture else (512, 640)
+    return (
+        _split("calibration", ordered[:cutoff], claims),
+        _split("validation", ordered[cutoff:end], claims),
+        _split("queries", sorted(test), claims),
+        _split("corpus", sorted(corpus), corpus),
+    )
