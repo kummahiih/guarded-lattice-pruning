@@ -54,12 +54,14 @@ class ReloadTests(unittest.TestCase):
                 target = embedding(bert._outputs(model, rows)[0].numpy(), np.array(rows) != 0)
                 np.testing.assert_allclose(result["embedding"], target, atol=1e-5, rtol=1e-5)
                 if timed:
+                    self.assertIn("Encoded 2/2 sequences", launch.stderr)
                     raw = b64decode(result["vectors_b64"], validate=True)
                     vectors = np.frombuffer(raw, dtype="<f4").reshape(2, 8)
                     rows = [[22, 23, 0, 0, 0, 0]]
                     first = embedding(bert._outputs(model, rows)[0].numpy(), np.array(rows) != 0)
                     np.testing.assert_allclose(vectors, (first, target), atol=1e-5, rtol=1e-5)
                 else:
+                    self.assertNotIn("Encoded", launch.stderr)
                     self.assertNotIn("vectors_b64", result)
                 self.assertEqual(result["parameters"], bert._parameters(model))
                 self.assertEqual(len(result["latencies"]), 100 if timed else 0)

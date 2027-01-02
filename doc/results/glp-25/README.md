@@ -45,11 +45,25 @@ Allow time for 50 conditions and five randomized timing rounds on one CPU thread
 
 The [experiment](../../../src/guarded_lattice_pruning/_minilm_experiment.py) shares the teacher moments and fits all seven widths of an arm together. Each preparation time charges the whole shared calibration and arm planning pass plus that export's assembly and serialization. Preparation RSS is the running process high-water mark. Inference RSS covers the fresh process including scoring when applicable. Counts of wins and fallbacks describe the all-rank path for each layer, shared across widths. Avoid summing them across repeated widths.
 
+### Monitor the first round
+
+Before the first score, the worker computes 128 reference embeddings. A fresh CPU process loads the export, runs 20 warm-ups and 100 timed predictions, then encodes 5,611 sequences individually (128 validation claims, 300 test queries and 5,183 articles). During this last step the child prints completed counts and elapsed time after roughly every 15 seconds of progress and at completion. These messages go to stderr outside the measured timings. The 900-second limit covers the entire child process. The report gains a result only after scoring.
+
+Revision `ea781b9` runs this step silently. To check a live run from any directory, open a second terminal and run
+
+```sh
+watch -n 3 'ps -eww -o pid,ppid,stat,etime,time,pcpu,args | grep -E "[r]un_minilm_trial[.]py|[_]minilm_reload[.]py"'
+```
+
+Look for increasing `TIME` on the reload child. The parent normally sleeps while waiting. Ctrl+C in the second terminal closes only the monitor. Leave the checkout unchanged during a trial because each condition launches the script from disk.
+
 ### SciFact preparation on desktop
 
 The first desktop attempt at `c54b157` stopped during article validation. The retry at [`8f706d3`](https://github.com/kummahiih/guarded-lattice-pruning/commit/8f706d3bdcc7b25269e63b233854e30791a2c37c) identified three C1 controls (`U+0082`, `U+0094`, `U+0096`) and a left-to-right mark (`U+200E`) in the pinned corpus. Both attempts stopped before claim validation and scoring.
 
-At [`4002885`](https://github.com/kummahiih/guarded-lattice-pruning/commit/4002885c3d292046a5e410ded6f94bc55ba41d17) the corpus passed. Preparation then found repeated normalized claim text before it read the judgments. The error alone does not establish whether the claims were in the same split. The desktop retry is pending. No retrieval score is available yet.
+At [`4002885`](https://github.com/kummahiih/guarded-lattice-pruning/commit/4002885c3d292046a5e410ded6f94bc55ba41d17) the corpus passed. Preparation then found repeated normalized claim text before it read the judgments. The error alone did not establish whether the claims were in the same split.
+
+At [`ea781b9`](https://github.com/kummahiih/guarded-lattice-pruning/commit/ea781b9ddfd1103461e11659bf029a420f5c617e) the contributor's desktop passed preparation and offline revalidation. Both checks counted six rows with formatting marks or controls and retained 5,183 distinct article texts. Two training claims matched test texts and two more repeated training texts. All 300 test IDs had distinct normalized text. The run finished fitting all six teacher blocks and reached the first condition of round one. The transcript ends before the first score, so it establishes neither a completed trial nor a timeout.
 
 The desktop comparison differs from the [formal text checks](../glp-24/README.md#retrieval-and-split-identity) in three ways.
 
@@ -102,7 +116,7 @@ The [comparison loop](../../../src/guarded_lattice_pruning/minilm_trial.py) keep
 
 ## Verification and remaining limits
 
-After the SciFact changes the worker passed all 375 standard-library and 73 numerical tests without skips. A separate import check recorded zero optional imports from the standard-library suite. [Synthetic conversion tests](../../../tests/test_scifact.py) reproduced both the four-character error and the repeated-claim error on the affected revisions. With the fixes, the tests preserved all 5,183 article IDs, all 300 test IDs, the original tokenizer inputs and all 339 test judgments. The selected calibration and validation IDs matched the receipt after duplicate filtering. With only 639 eligible training claims, preparation stopped before tokenization. One synthetic 384 × 1,536 layer matched direct held-out residuals at all seven retained widths. A test with simulated reloads checked 50 scored cases and 250 timing processes. The default framework tests stopped at GLP-22 with zero tests run. The new synthetic model checks can be run on the desktop with the following command.
+The worker passed all 377 standard-library and 74 numerical tests without skips. A simulated child processed 5,611 invented rows with progress on stderr and a parseable JSON response on stdout. Tests also checked progress intervals, quiet timing-only rounds and timeout reporting. A separate import check recorded zero optional imports from the standard-library suite. [Synthetic conversion tests](../../../tests/test_scifact.py) reproduced both the four-character error and the repeated-claim error on the affected revisions. With the fixes, the tests preserved all 5,183 article IDs, all 300 test IDs, the original tokenizer inputs and all 339 test judgments. The selected calibration and validation IDs matched the receipt after duplicate filtering. With only 639 eligible training claims, preparation stopped before tokenization. One synthetic 384 × 1,536 layer matched direct held-out residuals at all seven retained widths. A test with simulated reloads checked 50 scored cases and 250 timing processes. The default framework tests stopped at GLP-22 with zero tests run. The new synthetic model checks can be run on the desktop with the following command.
 
 ```sh
 GLP25_LOCAL_DEV=1 PYTHONPATH=src python3 -B -m unittest discover \

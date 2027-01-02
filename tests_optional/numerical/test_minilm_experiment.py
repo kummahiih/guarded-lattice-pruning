@@ -4,6 +4,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 import json
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
@@ -19,7 +20,7 @@ from guarded_lattice_pruning.minilm_trial import Case, Inputs, cases
 class ExperimentTests(unittest.TestCase):
     def setUp(self):
         self.path = Path(self.enterContext(TemporaryDirectory())) / "result.json"
-        self.enterContext(redirect_stdout(StringIO()))
+        self.output = self.enterContext(redirect_stdout(StringIO()))
         self.data = Inputs({"c": (1,)}, {"v": (2,)}, {f"q{i}": (3,) for i in range(300)},
                            {"a": (4,), "b": (5,)}, {f"q{i}": (("a", 1),) for i in range(300)})
         self.plan = trial_plan()
@@ -63,6 +64,7 @@ class ExperimentTests(unittest.TestCase):
               patch.object(experiment, "assemble_bert", lambda teacher, fit, w: Case("other", w))):
             experiment._full(self.original, self.data, None, self.report, self.path)
         self.assertEqual((len(self.held), len(self.rounds)), (50, 250))
+        self.assertEqual(self.output.getvalue().count("Scoring 300 queries against 2 articles"), 50)
         self.assertEqual(len(self.report["results"]), 50)
         self.assertEqual(self.report["windows_two_pass_vs"]["static"]["ndcg_delta"], 0.)
         experiment._write(self.path, self.report)
@@ -70,6 +72,25 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual(row["ndcg_at_10"], 1.)
         self.assertEqual(row["timing"]["throughput"], 100.)
         self.assertEqual(row["timing"]["paired_deltas"], [0.] * 5)
+
+    def test_reload_timeout_identifies_the_phase_without_echoing_input(self):
+        def save(model, root):
+            root.mkdir()
+            return ()
+
+        loader = Mock()
+        loader.encode.return_value = np.ones(2)
+        with (patch.dict("sys.modules", {"guarded_lattice_pruning._minilm_local": loader}),
+              patch.object(experiment, "save_bert", save),
+              patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("child", 900)) as run,
+              self.assertRaisesRegex(TimeoutError, "Stock reload and encoding exceeded 900 s")):
+            experiment._export(self.original, "child", ((99123,),), timed=True, extra=((99124,),))
+        self.assertEqual(run.call_args.kwargs["timeout"], self.plan.measurement.timeout_seconds)
+        self.assertNotIn("stderr", run.call_args.kwargs)
+        output = self.output.getvalue()
+        self.assertIn("Computing 1 reference", output)
+        self.assertIn("Reloading and timing on CPU", output)
+        self.assertNotIn("9912", output)
 
     def test_failed_first_export_leaves_incomplete_report(self):
         with (patch.object(experiment, "_fit_layers", return_value=(dict.fromkeys(cases(self.plan), ()), {})),

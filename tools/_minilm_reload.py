@@ -56,7 +56,23 @@ def _check(root, request):
     return sizes
 
 
-def _measure(root, request, sizes):
+def _encoding_rows(rows, progress):
+    """Report only completed counts and elapsed time, after the timing loop."""
+    if progress is None or len(rows) < 2:
+        yield from rows
+        return
+    start = last = perf_counter()
+    print(f"  Encoding {len(rows)} sequences", file=progress, flush=True)
+    for done, ids in enumerate(rows, 1):
+        yield ids
+        now = perf_counter()
+        if now - last >= 15 or done == len(rows):
+            print(f"  Encoded {done}/{len(rows)} sequences in {now - start:.1f} s",
+                  file=progress, flush=True)
+            last = now
+
+
+def _measure(root, request, sizes, progress):
     import numpy as np
     import torch
     from safetensors import safe_open
@@ -123,7 +139,7 @@ def _measure(root, request, sizes):
             # One row at a time, retaining only the compact pooled vectors.
             rows = request["sequences"]
             vectors = np.empty((len(rows), sizes["hidden_size"]), dtype="<f4")
-            for i, ids in enumerate(rows):
+            for i, ids in enumerate(_encoding_rows(rows, progress)):
                 vectors[i] = encode(*batch(ids))
             result["vectors_b64"] = b64encode(vectors.tobytes()).decode("ascii")
     result["peak_rss_bytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
@@ -151,8 +167,10 @@ def main():
         raise _Rejected("oversized encoding request")
     root, request = Path(sys.argv[1]), json.loads(raw)
     del raw
+    # Keep stdout exclusively for the JSON response and suppress library logs.
+    progress = sys.stderr if request.get("time") else None
     with open(os.devnull, "w") as sink, redirect_stderr(sink), redirect_stdout(sink):
-        result = _measure(root, request, _check(root, request))
+        result = _measure(root, request, _check(root, request), progress)
     if attempts or "guarded_lattice_pruning" in sys.modules:
         raise _Rejected("expected isolated offline stock reload")
     print(json.dumps(result, allow_nan=False))

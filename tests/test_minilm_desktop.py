@@ -1,6 +1,6 @@
 """Desktop staging and launch failure paths without network or optional dependencies."""
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import BytesIO, StringIO
 import json
 from pathlib import Path
@@ -84,3 +84,32 @@ class DesktopTests(unittest.TestCase):
         self.assertIn("--desktop", launch())
         self.assertIn("prepare_minilm.py", launch("--desktop"))
         self.assertIn("framework review", launch("--desktop", GLP_FRAMEWORK_PROFILE="external"))
+
+    def test_reload_progress_counts_completed_rows_outside_json(self):
+        track = runpy.run_path(str(TOOLS / "_minilm_reload.py"))["_encoding_rows"]
+        rows = [[99123], [99124], [99125], [99126]]
+        progress, response, sink = StringIO(), StringIO(), StringIO()
+        with (redirect_stdout(response), redirect_stderr(sink),
+              patch.dict(track.__globals__, perf_counter=iter([10, 11, 25, 26, 40]).__next__)):
+            pending = track(rows, progress)
+            self.assertEqual(next(pending), rows[0])
+            self.assertEqual(next(pending), rows[1])
+            self.assertNotIn("Encoded", progress.getvalue())
+            self.assertEqual(list(pending), rows[2:])
+        self.assertEqual(response.getvalue(), "")
+        self.assertEqual(sink.getvalue(), "")
+        self.assertEqual(progress.getvalue().splitlines(), [
+            "  Encoding 4 sequences",
+            "  Encoded 2/4 sequences in 15.0 s",
+            "  Encoded 4/4 sequences in 30.0 s",
+        ])
+
+    def test_reload_progress_finishes_short_runs_and_skips_timing_only_rows(self):
+        track = runpy.run_path(str(TOOLS / "_minilm_reload.py"))["_encoding_rows"]
+        progress = StringIO()
+        rows = [[4], [9]]
+        self.assertEqual(list(track(rows[:1], progress)), rows[:1])
+        self.assertEqual(list(track(rows, None)), rows)
+        self.assertEqual(progress.getvalue(), "")
+        self.assertEqual(list(track(rows, progress)), rows)
+        self.assertIn("Encoded 2/2 sequences", progress.getvalue())

@@ -23,7 +23,7 @@ from ._minilm_timing import TimingRun, paired_order
 from ._scifact import read_scifact
 from .bert_adapter import save_bert
 from .evaluation import matched_budgets
-from .minilm_preflight import DATA, MODEL, QRELS, _MAX_RSS, trial_plan
+from .minilm_preflight import DATA, MODEL, QRELS, Measurement, _MAX_RSS, trial_plan
 from .minilm_trial import Case, Observation, calibration_draw, cases, check_measurements
 
 
@@ -56,11 +56,20 @@ def _export(model, child, validation, *, timed=False, extra=()):
             (root / name).chmod(0o400)
         request = dict(pins=pins, example=validation[0], length=256, time=timed,
                        sequences=(*validation, *extra))
+        if extra:
+            print(f"  Computing {len(validation)} reference embeddings", flush=True)
         expected = np.stack([encode(model, ids) for ids in validation])
-        proc = subprocess.run([sys.executable, "-I", "-B", str(child), str(root)],
-                              input=json.dumps(request, separators=(",", ":")).encode(),
-                              stdout=subprocess.PIPE, cwd=home, env=environment(home),
-                              timeout=900, check=True)
+        limit = Measurement().timeout_seconds
+        if extra:
+            print(f"  Reloading and timing on CPU ({limit} s limit including encoding)", flush=True)
+        try:
+            proc = subprocess.run([sys.executable, "-I", "-B", str(child), str(root)],
+                                  input=json.dumps(request, separators=(",", ":")).encode(),
+                                  stdout=subprocess.PIPE, cwd=home, env=environment(home),
+                                  timeout=limit, check=True)
+        except subprocess.TimeoutExpired:
+            raise TimeoutError(f"Stock reload and encoding exceeded {limit} s. "
+                               "The trial is incomplete.") from None
         result = json.loads(proc.stdout)
         vectors = np.frombuffer(b64decode(result["vectors_b64"], validate=True), dtype="<f4")
         vectors = vectors.reshape(len(validation) + len(extra), expected.shape[1])
@@ -188,6 +197,8 @@ def _full(teacher, data, child, report, path):
             del model
             timings[case].append(trace)
             if round_index == 0:
+                print(f"  Scoring {len(data.queries)} queries against {len(data.corpus)} articles",
+                      flush=True)
                 score = _score(data, vectors)
                 curves[case.arm][case.width] = score
                 prep = assembly + saving
