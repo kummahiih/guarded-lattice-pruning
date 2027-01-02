@@ -15,4 +15,6 @@ The full CUDA run emitted a Triton warning. With `TRITON_DEFAULT_FP_FUSION` unse
 
 An earlier attempt at the same revision selected PyTorch `2.16.0+cpu`. Both CPU suites passed. CUDA initialization failed, with 17 failures in the focused suite and 214 failures and one error including subtests in the full suite. Selecting the repository's CUDA environment explicitly resolved this issue.
 
-These are functional results for the tested revision. The [GPU-02 desktop review](../gpu-02/desktop.md#evidence-needed-to-change-the-decision) still requires independent artifact, native library, driver and advisory evidence before approving execution.
+## Acceptance
+
+The maintainer designated the Ubuntu desktop as the formal CPU and CUDA validation environment and accepted these four runs at `5c5c802` for the GPU-09 merge. The separate [GPU-02 desktop review](../gpu-02/desktop.md#evidence-needed-to-change-the-decision) still tracks independent artifact, native library, driver and advisory checks.

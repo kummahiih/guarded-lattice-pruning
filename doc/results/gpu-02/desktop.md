@@ -1,6 +1,8 @@
 # GPU-02 · Ubuntu desktop review
 
-**2 January 2027 · CPU and CUDA remain on hold.** The contributor's package versions match the planned environment. The reported driver meets the CUDA 13.2 Update 2 version requirement. The available evidence does not establish which exact artifacts were installed or which native libraries the process loads.
+**Formal validation environment.** The maintainer designated this Ubuntu desktop as the GPU optimizer's CPU and CUDA validation environment and accepted the [GPU-09 results](../gpu-09/README.md) for merge. Use the repository's `env` interpreter with PyTorch `2.16.0+cu132` for both devices.
+
+**2 January 2027 · Independent environment review.** The broader CPU and CUDA holds remain in place. The contributor's package versions match the planned environment. The reported driver meets the CUDA 13.2 Update 2 version requirement. The available evidence does not establish which exact artifacts were installed or which native libraries the process loads.
 
 | Target | Evidence available | What remains open |
 |---|---|---|
