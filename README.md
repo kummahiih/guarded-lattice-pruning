@@ -150,6 +150,24 @@ Ties follow original group IDs. A zero-weight column keeps its window in static 
 | Budgets | `plan` permits zero through all groups deleted. `compact_network` uses one group per hidden channel and must retain at least one channel. |
 | Exact lattice search | With more than eight groups or a zero weight column, the default planner falls back to static sensitivity. Inspect `result.fallback_reason`. Exact rational computation can be expensive even with few wide groups. |
 
+## Plan with NumPy on CPU
+
+The [optional FP64 backend](#optional-fp64-tests) can generate a conditional window order and check it against the static baseline at every rank. This example exports the two-deletion fit in FP32.
+
+```python
+import numpy as np
+from guarded_lattice_pruning import numpy_backend as fp64
+
+W = [[1, 1, 1]]
+H = [[4, 0, 5], [0, 3, 0], [5, 0, 9]]
+groups = ((0,), (1,), (2,))
+result = fp64.plan(W, H, groups, [2], window_size=3, export_dtype=np.float32)
+print(result.order, result.fits[2].retained)  # (0, 1, 2) (2,)
+print(result.audit.stored_comparisons[2])   # static 23, selected about 4.22
+```
+
+Choose windows of 1–8 whole groups, pass a group permutation as `candidate`, or use `candidate=None` for static only. Pass the raw moment and set `damping` explicitly. The [numerical guard results](doc/results/glp-21/README.md) explain the FP64 curves, stored losses, uncertainty and fallback records.
+
 ## Plan with PyTorch on CPU or CUDA
 
 Use the optional backend in a [reviewed environment](doc/results/gpu-02/README.md). This example compares one supplied order with static sensitivity at every rank and exports only the two-deletion fit.
