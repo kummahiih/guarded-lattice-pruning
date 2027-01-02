@@ -141,7 +141,8 @@ def estimate_workspace(
     * moment stages a host chunk in the target precision with a byte mask.
       The device selects valid rows into a second buffer and updates H in place.
       Omit rows for an unknown stream length.
-    * scores solves for whole groups of identity columns at a time.
+    * scores solves for whole groups of identity columns at a time. For one
+      group covering all inputs, rhs_width tiles the output rows of W @ L.
     * curve and refit gather one order and tile the output rows. Allow full
       square work buffers even for a small retained system. Indices are int64.
     * refit retains distinct compact weight matrices on the device, or streams
@@ -150,15 +151,15 @@ def estimate_workspace(
 
     For stages using H and W, name "moment" and/or "weights" in resident_inputs
     if already on the device. Otherwise budget for fresh device allocations.
-    For device="cpu" (moment and refit), charge inputs and working buffers
+    For device="cpu" (moment, scores and refit), charge inputs and working buffers
     once to RAM without staging. Exclude these from host_workspace_bytes.
     Include any other persistent host copies or unlisted overhead in policy.
     A successful estimate does not reserve memory or guarantee allocation.
     """
     if stage not in ("moment", "scores", "curve", "refit"):
         raise ValueError("unknown optimizer stage")
-    if device != "cuda" and not (stage in ("moment", "refit") and device == "cpu"):
-        raise ValueError("device must be 'cuda' or, for moment and refit, 'cpu'")
+    if device not in ("cpu", "cuda") or (device == "cpu" and stage == "curve"):
+        raise ValueError("device must be 'cuda' or 'cpu' (curve requires 'cuda')")
     if precision not in ("fp64", "fp32"):
         raise ValueError("precision must be 'fp64' or 'fp32'")
     if retention not in ("retain", "stream"):
@@ -210,18 +211,25 @@ def estimate_workspace(
         host_unit = {"activations": column, "mask": 1}
         gpu_unit = {**host_unit, "valid_rows": column, "row_indices": 8}
     elif stage == "scores":
-        assumptions = ("One full factor with whole groups of identity columns per tile.",)
-        multiple = group_width
-        width = min(inputs, rhs_width)
-        if width < multiple:
-            raise ValueError("rhs_width must fit at least one group")
-        gpu["scores"] = host["scores"] = groups * size
-        # t/g blocks of shape (g, g) take t*g elements in total.
-        gpu_unit = {
-            "identity": column, "solution": column,
-            "blocks": group_width * size, "block_factors": group_width * size,
-            "gathered_weights": outputs * size, "block_solutions": outputs * size,
-        }
+        gpu["scores"] = groups * size
+        if device == "cuda":
+            host["scores"] = gpu["scores"]
+        if groups == 1:
+            assumptions = ("Complete deletion, one factor and tiled rows of W @ L.",)
+            width = min(outputs, rhs_width)
+            gpu_unit = {"gathered_weights": column, "transformed": column}
+        else:
+            assumptions = ("One full factor with whole groups of identity columns per tile.",)
+            multiple = group_width
+            width = min(inputs, rhs_width)
+            if width < multiple:
+                raise ValueError("rhs_width must fit at least one group")
+            # t/g blocks of shape (g, g) take t*g elements in total.
+            gpu_unit = {
+                "identity": column, "solution": column,
+                "blocks": group_width * size, "block_factors": group_width * size,
+                "gathered_weights": outputs * size, "block_solutions": outputs * size,
+            }
     else:
         assumptions = ("One order, full gathered moment and factor, tiled output rows.",)
         width = min(outputs, rhs_width)
