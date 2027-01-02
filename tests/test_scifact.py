@@ -103,8 +103,24 @@ class SciFactTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Parquet SHA-256"):
             desktop.verify(self.root, dataset=True)
 
+    def test_desktop_corpus_controls_only_affect_overlap_keys(self):
+        articles = {i: f"arti{mark}cle 5" for i, mark in enumerate("\u0082\u0094\u0096\u200e", 1)}
+        digests = self._stage(articles=articles)
+        with redirect_stdout(StringIO()):
+            desktop.record(self.root, digests, dataset=True)
+            receipt = desktop.verify(self.root, dataset=True)
+        self.assertEqual(receipt["text_audit"], {"formatting_rows": 4, "repeated_articles": 4})
+        inputs = scifact.read_scifact(self.root, str.encode)
+        self.assertEqual(len(inputs.corpus), 5183)
+        for i, article in articles.items():
+            self.assertEqual(bytes(inputs.corpus[f"d:{i}"]), f"Title {article}".encode())
+        data = snapshot(**{"corpus.jsonl": "corpus", "queries.jsonl": "queries"})
+        labels = snapshot(**{"train.tsv": "qrels", "test.tsv": "qrels"})
+        with self.assertRaisesRegex(ValueError, r"U\+0082, U\+0094, U\+0096, U\+200E"):
+            check_splits(self.root / "data", data, self.root / "qrels", labels, fixture=False)
+
     def test_desktop_blocks_claim_overlap_with_claims_or_articles(self):
-        for text in ("Ｃlai\u200dm 1", "Title arti\u00adcle 1"):
+        for text in ("Ｃlai\u200dm 1", "Title arti\u00adcle 1", "cl\u0082a\u0094i\u0096m\u200e 1"):
             with self.subTest(text=text), TemporaryDirectory() as tmp:
                 self.root = Path(tmp)
                 digests = self._stage(claims={810: text})
@@ -114,6 +130,7 @@ class SciFactTests(unittest.TestCase):
 
     def test_desktop_rejects_empty_keys_and_unsupported_controls_without_logging_rows(self):
         for claims, reason in (({810: "\u200b"}, "empty normalized"),
+                               ({810: "secret\u0095\u200f"}, r"U\+0095, U\+200F"),
                                ({810: "secret\x00", 811: "secret\u202e"}, r"U\+0000, U\+202E")):
             with self.subTest(reason=reason), TemporaryDirectory() as tmp:
                 self.root = Path(tmp)

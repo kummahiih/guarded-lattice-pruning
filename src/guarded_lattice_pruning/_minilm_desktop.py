@@ -76,7 +76,7 @@ def _inspect(root, pins, sources, dataset):
 
 
 def _show_counts(audit):
-    print(f"SciFact checked: {audit['formatting_rows']} rows with formatting marks, "
+    print(f"SciFact checked: {audit['formatting_rows']} rows with formatting marks or controls, "
           f"{audit['repeated_articles']} repeated article texts, all 5183 document IDs retained",
           flush=True)
 

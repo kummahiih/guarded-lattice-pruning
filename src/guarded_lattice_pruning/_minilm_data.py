@@ -25,9 +25,10 @@ def _lines(path, count, limit):
             yield raw.decode("utf-8").removesuffix("\n").removesuffix("\r")
 
 
-# Ignore discretionary hyphens, zero-width spacing/joining marks, word
-# joiners and BOMs only in the desktop overlap key. Never edit the input.
-_FORMATTING = str.maketrans("", "", "\u00ad\u200b\u200c\u200d\u2060\ufeff")
+# Drop only these characters from desktop overlap keys, never tokenizer input.
+# The pinned SciFact corpus contains three C1 controls and a left-to-right mark.
+_FORMATTING = str.maketrans("", "", "\u0082\u0094\u0096\u200e"
+                                    "\u00ad\u200b\u200c\u200d\u2060\ufeff")
 
 
 @dataclass
