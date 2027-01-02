@@ -209,3 +209,33 @@ class ProfileTests(unittest.TestCase):
         self.assertIn("missing torch", result.cpu_holds)
         self.assertIn("missing NVIDIA driver", result.cuda_holds)
         self.assertNotIn("missing NVIDIA driver", result.cpu_holds)
+
+    def test_desktop_versions_and_registry_metadata_are_not_verified_artifacts(self):
+        desktop = json.loads(TARGET.with_name("desktop.json").read_text(encoding="utf-8"))
+        result = check_profile(desktop, as_of=DAY)
+        self.assertFalse(result.cpu_permitted or result.cuda_permitted)
+        self.assertNotIn("inventory count mismatch", result.cpu_holds)
+        self.assertNotIn("missing torch", result.cpu_holds)
+        self.assertNotIn("missing NVIDIA driver", result.cuda_holds)
+        self.assertIn("torch: unverified digest or provenance mismatch", result.cpu_holds)
+        self.assertIn("driver: unverified digest or provenance mismatch", result.cuda_holds)
+        self.assertNotIn("driver: unverified digest or provenance mismatch", result.cpu_holds)
+        self.assertIn("missing or mismatched CUDA compatibility evidence", result.cuda_holds)
+
+    def test_desktop_candidates_match_the_planned_wheels(self):
+        desktop = json.loads(TARGET.with_name("desktop.json").read_text(encoding="utf-8"))
+        rows = []
+        for item in desktop["artifacts"].values():
+            if "distribution" not in item:
+                continue
+            name = item["distribution"].lower().replace("_", "-")
+            wheel = item["candidate"]
+            self.assertEqual(wheel["release"], f"https://pypi.org/project/{name}/{item['version']}/")
+            prefix = name.replace("-", "_") + "-" + item["version"] + "-"
+            self.assertTrue(wheel["filename"].startswith(prefix))
+            self.assertRegex(wheel["sha256"], r"^[0-9a-f]{64}$")
+            if name not in ("numpy", "pip"):
+                rows.append(wheel["filename"] + " " + wheel["sha256"])
+        self.assertEqual(len(rows), 29)
+        digest = sha256("\n".join(sorted(rows)).encode("ascii")).hexdigest()
+        self.assertEqual(digest, "1fb1c2618aff553a819a00633dd9cddae7c06322ffaa04561e5b27a77ce58ec4")
