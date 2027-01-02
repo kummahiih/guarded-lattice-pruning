@@ -1,12 +1,16 @@
 """SciFact preparation and a full-size split check with invented rows only."""
 
+from contextlib import redirect_stdout
 from hashlib import sha256
+from io import StringIO
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from guarded_lattice_pruning import _minilm_desktop as desktop
 from guarded_lattice_pruning import _scifact as scifact
 from guarded_lattice_pruning._minilm_data import _split, check_splits
 from guarded_lattice_pruning.minilm_trial import calibration_draw
@@ -30,7 +34,8 @@ class SciFactTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
 
-    def test_pinned_conversion_and_frozen_draw(self):
+    def _stage(self, *, articles=None, claims=None):
+        articles, claims = articles or {}, claims or {}
         files = {
             (scifact.DATA, "corpus/corpus-00000-of-00001.parquet"): b"docs",
             (scifact.DATA, "queries/queries-00000-of-00001.parquet"): b"claims",
@@ -47,16 +52,20 @@ class SciFactTests(unittest.TestCase):
         def rows(raw):
             if raw == b"docs":
                 for i in range(5183, 0, -1):
-                    yield dict(_id=str(i), title="Title", text=f"article {i}")
+                    yield dict(_id=str(i), title="Title", text=articles.get(i, f"article {i}"))
             else:
                 for i in range(1109, 0, -1):
-                    yield dict(_id=str(i), title="ignored", text=f"claim {i}")
+                    yield dict(_id=str(i), title="ignored", text=claims.get(i, f"claim {i}"))
 
         pins = dict(corpus=sha256(b"docs").hexdigest(), queries=sha256(b"claims").hexdigest())
-        with patch.object(scifact, "_PARQUET", pins), patch.object(scifact, "_parquet", rows):
+        self.enterContext(patch.object(scifact, "_PARQUET", pins))
+        with patch.object(scifact, "_parquet", rows):
             digests = scifact.prepare_scifact(self.root, download)
         self.assertEqual(digests, {k: sha256(v).hexdigest() for (_, k), v in files.items()})
+        return digests
 
+    def test_pinned_conversion_and_frozen_draw(self):
+        self._stage()
         data = snapshot(**{"corpus.jsonl": "corpus", "queries.jsonl": "queries"})
         labels = snapshot(**{"train.tsv": "qrels", "test.tsv": "qrels"})
         splits = check_splits(self.root / "data", data, self.root / "qrels", labels, fixture=False)
@@ -68,6 +77,50 @@ class SciFactTests(unittest.TestCase):
             hashes = {key: sha256(f"{prefix} {i}".encode()).hexdigest()
                       for key, (i,) in tokens.items()}
             self.assertEqual(_split(split.name, tokens, hashes), split)
+
+    def test_desktop_preserves_repeated_candidates_and_unedited_tokenizer_input(self):
+        digests = self._stage(articles={1: "artic\u00adle 2", 3: "art\u200bicle 3"},
+                              claims={810: "clai\u2060m 810"})
+        with redirect_stdout(StringIO()) as output:
+            desktop.record(self.root, digests, dataset=True)
+            receipt = desktop.verify(self.root, dataset=True)
+        self.assertEqual(receipt["text_audit"], {"formatting_rows": 3, "repeated_articles": 1})
+        self.assertIn("all 5183 document IDs retained", output.getvalue())
+        self.assertNotIn("Title", output.getvalue())
+        inputs = scifact.read_scifact(self.root, str.encode)
+        self.assertEqual(tuple(map(len, inputs[:4])), (512, 128, 300, 5183))
+        self.assertEqual(bytes(inputs.corpus["d:1"]), "Title artic\u00adle 2".encode())
+        self.assertEqual(bytes(inputs.corpus["d:2"]), b"Title article 2")
+        self.assertEqual(bytes(inputs.queries["q:810"]), "clai\u2060m 810".encode())
+        self.assertEqual(inputs.judgments["q:810"], (("d:1", 1), ("d:2", 1)))
+        path = self.root / "receipt.json"
+        receipt["text_audit"]["repeated_articles"] = 0
+        path.write_text(json.dumps(receipt))
+        with redirect_stdout(StringIO()), self.assertRaisesRegex(ValueError, "changed"):
+            desktop.verify(self.root, dataset=True)
+        receipt["source_sha256"] = {}
+        path.write_text(json.dumps(receipt))
+        with self.assertRaisesRegex(ValueError, "Parquet SHA-256"):
+            desktop.verify(self.root, dataset=True)
+
+    def test_desktop_blocks_claim_overlap_with_claims_or_articles(self):
+        for text in ("Ｃlai\u200dm 1", "Title arti\u00adcle 1"):
+            with self.subTest(text=text), TemporaryDirectory() as tmp:
+                self.root = Path(tmp)
+                digests = self._stage(claims={810: text})
+                with self.assertRaisesRegex(ValueError, "queries.jsonl: overlapping"):
+                    desktop.record(self.root, digests, dataset=True)
+                self.assertFalse((self.root / "receipt.json").exists())
+
+    def test_desktop_rejects_empty_keys_and_unsupported_controls_without_logging_rows(self):
+        for claims, reason in (({810: "\u200b"}, "empty normalized"),
+                               ({810: "secret\x00", 811: "secret\u202e"}, r"U\+0000, U\+202E")):
+            with self.subTest(reason=reason), TemporaryDirectory() as tmp:
+                self.root = Path(tmp)
+                digests = self._stage(claims=claims)
+                with self.assertRaisesRegex(ValueError, reason) as error:
+                    desktop.record(self.root, digests, dataset=True)
+                self.assertNotIn("secret", str(error.exception))
 
     def test_mismatch_before_parquet_import(self):
         with patch.object(scifact, "_parquet", side_effect=AssertionError):

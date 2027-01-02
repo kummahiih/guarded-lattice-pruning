@@ -17,11 +17,10 @@ from guarded_lattice_pruning._minilm_offline import deny_network, environment
 def worker(base, report, scifact):
     deny_network()
     verify(base / "encoder", dataset=False)
-    if scifact:
-        verify(base / "scifact", dataset=True)
+    audit = verify(base / "scifact", dataset=True)["text_audit"] if scifact else {}
     from guarded_lattice_pruning._minilm_experiment import run
 
-    run(base, report, scifact, HERE.with_name("_minilm_reload.py"))
+    run(base, report, scifact, HERE.with_name("_minilm_reload.py"), text_audit=audit)
 
 
 def main():

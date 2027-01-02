@@ -220,7 +220,7 @@ def _full(teacher, data, child, report, path):
     }
 
 
-def run(base, path, scifact, child):
+def run(base, path, scifact, child, *, text_audit):
     from ._minilm_local import load_teacher
     import torch
 
@@ -231,6 +231,8 @@ def run(base, path, scifact, child):
                   mode="scifact" if scifact else "smoke", python=platform.python_version(),
                   packages={k: version(k) for k in ("torch", "transformers", "numpy",
                                                      "safetensors", "tokenizers")})
+    if scifact:
+        report["text_audit"] = text_audit
     _write(path, report)
     teacher, tokenize = load_teacher(base / "encoder/model")
     if scifact:

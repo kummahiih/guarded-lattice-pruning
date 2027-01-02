@@ -15,6 +15,18 @@ python3 -IB tools/run_minilm_trial.py --desktop
 
 The [offline run](../../../tools/run_minilm_trial.py) uses a clean Linux child process and requires `libseccomp.so.2` to restrict network access. The smoke test uses eight built-in calibration sentences and two validation sentences. It narrows all six FFNs from 1,536 to 768 by static sensitivity and FP64 refitting. Expect two strict stock reloads, 22,713,216 and 19,169,664 parameters, agreement with each in-memory export and a final `PASS smoke`. This checks mechanics only.
 
+### Pretrained desktop smoke result
+
+The contributor reported `PASS smoke` at [`c54b157`](https://github.com/kummahiih/guarded-lattice-pruning/commit/c54b1570545b51a326723cc5abdd4f8ab27ea2fc). Both stock reloads passed the checks against their respective in-memory exports. These figures come from the console output. File bytes cover the re-exported configuration and weights together.
+
+| Measurement | Original | Static | Saved |
+|---|---:|---:|---:|
+| FFN width per block | 1,536 | 768 | 768 (50%) |
+| Parameters | 22,713,216 | 19,169,664 | 3,543,552 (15.60%) |
+| Total file bytes | 90,864,419 | 76,690,194 | 14,174,225 (15.60%) |
+
+This run establishes size savings. It did not measure retrieval quality or inference speed.
+
 ## Run the SciFact comparison
 
 Only run this section if you have permission to use the corpus, claims and judgments described in the [input register](../glp-24/README.md#input-register). Keep the Parquet reader in a separate preparation environment. These commands leave the GLP-23 environment active for inference.
@@ -23,8 +35,8 @@ Only run this section if you have permission to use the corpus, claims and judgm
 python3 -m venv "$HOME/.venvs/glp25-data"
 prep="$HOME/.venvs/glp25-data/bin/python"
 "$prep" -m pip install --only-binary=:all: pyarrow==27.0.0 numpy==2.6.0
-"$prep" -IB tools/prepare_minilm.py --scifact
-python3 -IB tools/run_minilm_trial.py --desktop --scifact
+"$prep" -IB tools/prepare_minilm.py --scifact &&
+  "$HOME/.venvs/glp23/bin/python" -IB tools/run_minilm_trial.py --desktop --scifact
 ```
 
 Preparation verifies the published SHA-256 values for the [corpus](https://huggingface.co/datasets/BeIR/scifact/blob/main/corpus/corpus-00000-of-00001.parquet) and [claims](https://huggingface.co/datasets/BeIR/scifact/blob/main/queries/queries-00000-of-00001.parquet) before conversion. It records local hashes for the [two judgment files](https://huggingface.co/datasets/BeIR/scifact-qrels/tree/2938d17dc3b09882fdb8c12bbbe2e2dc0e75a029). The receipts and split hashes detect local drift. They do not provide independent provenance. The runner rechecks all staged files before loading weights.
@@ -32,6 +44,17 @@ Preparation verifies the published SHA-256 values for the [corpus](https://huggi
 Allow time for 50 conditions and five randomized timing rounds on one CPU thread. The first round scores 300 test queries against 5,183 articles once per condition. Later rounds time only the first validation example. The runner checks reload parity on all validation embeddings in the first round and on the timed example thereafter. It discards temporary exports, keeps all input records private and prints the path of a timestamped aggregate JSON report under `~/.local/share/guarded-lattice-pruning/glp25`. Only share that report and the revision. An interrupted or failed report has `complete` set to false. The timeout is 900 seconds per stock process and 24 hours overall.
 
 The [experiment](../../../src/guarded_lattice_pruning/_minilm_experiment.py) shares the teacher moments and fits all seven widths of an arm together. Each preparation time charges the whole shared calibration and arm planning pass plus that export's assembly and serialization. Preparation RSS is the running process high-water mark. Inference RSS covers the fresh process including scoring when applicable. Counts of wins and fallbacks describe the all-rank path for each layer, shared across widths. Avoid summing them across repeated widths.
+
+### SciFact preparation on desktop
+
+At `c54b157` the contributor downloaded both Parquet files and both judgment files. Preparation stopped while checking article text, before reading claims or running inference. The old error combined empty text, nonprintable characters and duplicate text. The transcript cannot distinguish them. No SciFact score was produced.
+
+Desktop preparation now checks the pinned conversion with these two exceptions to the [formal text checks](../glp-24/README.md#retrieval-and-split-identity).
+
+- Ignore soft hyphens, zero-width spaces, joiners and non-joiners, word joiners and byte order marks only when comparing normalized text. The tokenizer still receives the original converted strings. Other nonprintable characters remaining after whitespace normalization trigger an error that lists up to 16 distinct Unicode codes.
+- Count repeated article texts while retaining every candidate ID and every judgment. Articles are reserved for retrieval. Repeated claims, claim–article matches and duplicate IDs still stop preparation.
+
+The `SciFact checked` line, local receipt and aggregate report give the number of rows containing these formatting marks and the number of additional copies of article texts. The real-data retry is pending. The formal GLP-24 preflight still rejects repeated articles and unsupported formatting.
 
 ## Earlier synthetic rehearsal
 
@@ -76,7 +99,7 @@ The [comparison loop](../../../src/guarded_lattice_pruning/minilm_trial.py) keep
 
 ## Verification and remaining limits
 
-For the new commands the worker passed all 368 standard-library and 72 numerical tests without skips. A separate import check recorded zero optional imports from the standard-library suite. One synthetic 384 × 1,536 layer matched direct held-out residuals at all seven retained widths. A test with simulated reloads checked 50 scored cases and 250 timing processes. The default framework tests stopped at GLP-22 with zero tests run. The new synthetic model checks can be run on the desktop with the following command.
+After the SciFact changes the worker passed all 372 standard-library and 73 numerical tests without skips. A separate import check recorded zero optional imports from the standard-library suite. [Synthetic conversion tests](../../../tests/test_scifact.py) preserved all 5,183 article IDs, the original tokenizer inputs and the test judgments. They also rejected disguised claim overlaps and unsupported control characters. One synthetic 384 × 1,536 layer matched direct held-out residuals at all seven retained widths. A test with simulated reloads checked 50 scored cases and 250 timing processes. The default framework tests stopped at GLP-22 with zero tests run. The new synthetic model checks can be run on the desktop with the following command.
 
 ```sh
 GLP25_LOCAL_DEV=1 PYTHONPATH=src python3 -B -m unittest discover \

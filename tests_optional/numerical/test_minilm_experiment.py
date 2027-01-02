@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 
@@ -41,6 +41,19 @@ class ExperimentTests(unittest.TestCase):
             self.assertEqual(extra, ((3,),) * 300 + ((4,), (5,)))
         vectors = np.array([[1., 0.]] * 301 + [[0., 1.]])
         return count, sizes, 0.1, self.trace, vectors
+
+    def test_scifact_report_keeps_aggregate_text_counts(self):
+        counts = {"formatting_rows": 7, "repeated_articles": 1}
+        loader = Mock()
+        loader.load_teacher.return_value = (self.original, object())
+        with (patch.dict("sys.modules", {"torch": Mock(), "guarded_lattice_pruning._minilm_local": loader}),
+              patch.object(experiment, "version", return_value="fixture"),
+              patch.object(experiment, "read_scifact", return_value=self.data),
+              patch.object(experiment, "_full")):
+            experiment.run(self.path.parent, self.path, True, None, text_audit=counts)
+        report = json.loads(self.path.read_bytes())
+        self.assertEqual(report["text_audit"], counts)
+        self.assertTrue(report["development_only"])
 
     def test_scifact_curve_uses_one_retrieval_pass_and_five_rounds(self):
         fits = {case: () for case in cases(self.plan)}

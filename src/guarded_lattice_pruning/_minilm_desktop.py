@@ -1,10 +1,12 @@
 """Private development receipts detect drift. They do not grant GLP-24 approval."""
 
+from dataclasses import asdict
 from hashlib import file_digest, sha256
 import json
 from pathlib import Path
 
-from ._minilm_data import check_splits
+from ._minilm_data import DesktopTextAudit, check_splits
+from ._scifact import check_parquet_pins
 from .artifact_manifest import verify_artifact_manifest
 from .framework_profile import _RUNTIME, check_local_bert
 from .minilm_preflight import DATA, MODEL, QRELS, _MINILM, _check_model
@@ -59,23 +61,34 @@ def _verify(root, name, pin):
     return snapshot
 
 
-def _inspect(root, pins, dataset):
+def _inspect(root, pins, sources, dataset):
     if not dataset:
         _verify(root, "model", pins["model"])
-        return {}
+        return {}, {}
+    check_parquet_pins(sources)
     data = _verify(root, "data", pins["data"])
     labels = _verify(root, "qrels", pins["qrels"])
     if data.total_bytes + labels.total_bytes > 128 << 20:
         raise ValueError("SciFact exceeds the trial limit")
-    splits = check_splits(root / "data", data, root / "qrels", labels, fixture=False)
-    return {s.name: s.sha256 for s in splits}
+    audit = DesktopTextAudit()
+    splits = check_splits(root / "data", data, root / "qrels", labels, fixture=False, desktop=audit)
+    return {s.name: s.sha256 for s in splits}, asdict(audit)
+
+
+def _show_counts(audit):
+    print(f"SciFact checked: {audit['formatting_rows']} rows with formatting marks, "
+          f"{audit['repeated_articles']} repeated article texts, all 5183 document IDs retained",
+          flush=True)
 
 
 def record(root, sources, *, dataset):
     names = ("data", "qrels") if dataset else ("model",)
     pins = {name: _receipt(root, name) for name in names}
-    splits = _inspect(root, pins, dataset)
+    splits, audit = _inspect(root, pins, sources, dataset)
     contents = dict(pins=pins, splits=splits, source_sha256=sources)
+    if dataset:
+        contents["text_audit"] = audit
+        _show_counts(audit)
     (root / "receipt.json").write_text(json.dumps(contents, sort_keys=True), encoding="utf-8")
 
 
@@ -84,6 +97,11 @@ def verify(root, *, dataset):
     if not path.is_file() or path.is_symlink() or path.stat().st_size > 8192:
         raise ValueError("missing or invalid receipt, run tools/prepare_minilm.py first")
     receipt = json.loads(path.read_bytes())
-    if receipt["splits"] != _inspect(root, receipt["pins"], dataset):
-        raise ValueError("SciFact split identities changed")
+    splits, audit = _inspect(root, receipt["pins"], receipt["source_sha256"], dataset)
+    if receipt["splits"] != splits or receipt.get("text_audit", audit) != audit:
+        raise ValueError("SciFact split identities or text counts changed")
+    if dataset:
+        # Older receipts predate the aggregate counters. Always use rechecked data.
+        receipt["text_audit"] = audit
+        _show_counts(audit)
     return receipt

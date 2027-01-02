@@ -19,6 +19,13 @@ _PARQUET = {
 }
 
 
+def check_parquet_pins(sources):
+    for kind, expected in _PARQUET.items():
+        name = f"{kind}/{kind}-00000-of-00001.parquet"
+        if sources.get(name) != expected:
+            raise ValueError(f"{kind} Parquet SHA-256 mismatch")
+
+
 def _parquet(raw):
     from pyarrow.parquet import ParquetFile
 
