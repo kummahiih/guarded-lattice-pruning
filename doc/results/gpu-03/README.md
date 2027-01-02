@@ -41,3 +41,5 @@ Separately, standard-library discovery at the same revision passed all 193 tests
 ## Scope
 
 This record covers streamed calibration. Reconstruction, end-to-end optimization, model quality and speed require separate tests. The desktop log gives functional evidence. It does not authenticate installed artifacts or native libraries, or change the [GPU-02 environment review](../gpu-02/README.md).
+
+This development merge counts the desktop run for GPU-03 only. The scope is limited to the tested revision. Release and subsequent environment reviews remain separate.
