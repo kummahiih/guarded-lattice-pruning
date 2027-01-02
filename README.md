@@ -150,6 +150,27 @@ Ties follow original group IDs. A zero-weight column keeps its window in static 
 | Budgets | `plan` permits zero through all groups deleted. `compact_network` uses one group per hidden channel and must retain at least one channel. |
 | Exact lattice search | With more than eight groups or a zero weight column, the default planner falls back to static sensitivity. Inspect `result.fallback_reason`. Exact rational computation can be expensive even with few wide groups. |
 
+## Match widths and score retrieval
+
+Use the [seven deletion targets](doc/10-experiments.md#matched-comparisons-and-data) to compare methods at the same physical widths. Each group size describes a separate uniform partition of the layer. The retained width must be a multiple of every group size and the alignment. Ties keep more channels.
+
+```python
+from guarded_lattice_pruning.evaluation import matched_budgets, rank_documents, score_retrieval
+
+budgets = matched_budgets(1536, group_sizes=(1,), alignment=8)
+print([row.retained_width for row in budgets.rows])
+# [1384, 1232, 1072, 920, 768, 616, 384]
+print(budgets.deleted_groups(1))  # (152, 304, 464, 616, 768, 920, 1152)
+
+ranking = rank_documents([("b", 5), ("a", 5)])
+metrics = score_retrieval({"q": ranking}, {"q": [("b", 1)]})
+print(metrics.ndcg_at_10, metrics.recall_at_10)  # 0.6309297535714575 1
+```
+
+Measure the original once at `budgets.original_width`. Each compressed row collects all requests for that width and its actual deletion fraction. `budgets.assignments` preserves the input order, including repeats. Pass `budgets.deleted_groups(group_size)` to `plan` for the corresponding partition. A layer with no legal reduction raises `ValueError`.
+
+Score held-out rankings separately from calibration. Supply ranked string IDs directly or sort integer or `Fraction` scores with `rank_documents`, which breaks ties by ascending ID. Supply one list of (document ID, nonnegative integer grade) pairs for each query. Repeated IDs within a list are invalid. Unjudged hits use a rank and earn zero. nDCG@10 uses linear grades and recall@10 counts hits among all positive judgments. Both metrics average queries equally, including zero scores for queries with no positives.
+
 ## Verify a local artifact inventory
 
 Use a separate staging directory, manifest and license review for each model or dataset. Obtain the manifest’s SHA-256 from an independent review of the exact source revision and allowed files. Computing a digest from the staged download cannot establish approval.
