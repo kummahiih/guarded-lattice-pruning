@@ -146,6 +146,9 @@ def estimate_workspace(
       Omit rows for an unknown stream length.
     * scores solves for whole groups of identity columns at a time. For one
       group covering all inputs, rhs_width tiles the output rows of W @ L.
+    * greedy retains dense precision and refitted weights. Budget a full
+      rebuild from the gathered moment, plus one tile of whole groups for
+      joint scores. rhs_width limits the score tile in input columns.
     * windows requires a window_size of 1–8 groups. rhs_width caps both
       simultaneous conditional windows and same-rank subset matrices. A
       shorter final window is processed separately. Logs use FP64.
@@ -163,7 +166,7 @@ def estimate_workspace(
     Include any other persistent host copies or unlisted overhead in policy.
     A successful estimate does not reserve memory or guarantee allocation.
     """
-    if stage not in ("moment", "scores", "windows", "curve", "refit"):
+    if stage not in ("moment", "scores", "greedy", "windows", "curve", "refit"):
         raise ValueError("unknown optimizer stage")
     if stage != "windows" and window_size is not None:
         raise ValueError("only windows accepts window_size")
@@ -219,26 +222,37 @@ def estimate_workspace(
         gpu["moment"] = square
         host_unit = {"activations": column, "mask": 1}
         gpu_unit = {**host_unit, "valid_rows": column, "row_indices": 8}
-    elif stage == "scores":
+    elif stage in ("scores", "greedy"):
         gpu["scores"] = groups * size
         if device == "cuda":
             host["scores"] = gpu["scores"]
-        if groups == 1:
+        if stage == "scores" and groups == 1:
             assumptions = ("Complete deletion, one factor and tiled rows of W @ L.",)
             width = min(outputs, rhs_width)
             gpu_unit = {"gathered_weights": column, "transformed": column}
         else:
-            assumptions = ("One full factor with whole groups of identity columns per tile.",)
             multiple = group_width
             width = min(inputs, rhs_width)
             if width < multiple:
                 raise ValueError("rhs_width must fit at least one group")
             # t/g blocks of shape (g, g) take t*g elements in total.
             gpu_unit = {
-                "identity": column, "solution": column,
                 "blocks": group_width * size, "block_factors": group_width * size,
                 "gathered_weights": outputs * size, "block_solutions": outputs * size,
             }
+            if stage == "scores":
+                assumptions = ("One full factor with whole groups of identity columns per tile.",)
+                gpu_unit.update(identity=column, solution=column)
+            else:
+                # Count the largest rebuild once. Shrinking updates and later
+                # rebuilds reuse the same storage across sequential decisions.
+                assumptions = ("Dense precision and fit rebuild, plus one joint score tile.",)
+                weights = outputs * column
+                gpu.update(
+                    precision=square, identity=square, precision_solution=square,
+                    gathered_moment=square, survivor_indices=8 * inputs,
+                    fitted=weights, fit_rhs=weights, fit_solution=weights, fresh_fit=weights,
+                )
     elif stage == "windows":
         _validate_window_size(window_size)
         q = min(window_size, groups)

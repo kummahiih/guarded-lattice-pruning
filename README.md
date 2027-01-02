@@ -209,6 +209,23 @@ The planner releases sweep factors, then refits requested masks from the origina
 
 Set `profile=True` to collect exclusive wall times in `audit.stage_seconds`. The breakdown separates host guard decisions, scoring, sweeps, validation, exports and transfers of indices and summaries. Stages include Python overhead. Profiling synchronizes the selected CUDA device at stage boundaries. Reserve memory for backend scratch, other resident tensors and Python containers in the [memory policy](src/guarded_lattice_pruning/gpu_memory.py).
 
+### Compare recomputed greedy pruning with static scoring
+
+Inside `example`, use the same weights, moment and policy to generate an unguarded order. Pass that order to the planner for a separate guarded comparison.
+
+```python
+groups = ((0,), (1,), (2,))
+raw = backend.greedy_order(W, H, groups, policy=policy)
+guarded = backend.plan(W, H, groups, [2], candidate=raw.order, policy=policy)
+print(raw.order, raw.losses, guarded.losses)
+```
+
+Each decision scores all remaining groups in batches. The generator updates the dense precision and refitted weights after each deletion, rebuilding from the original layer every 32 deletions by default. Set `rebase_interval=1` to use fresh solves at every step. A failed update gets one fresh attempt. A failed fresh solve, insufficient memory or more groups than `max_steps` (default 256) stops generation without returning a prefix.
+
+`raw.losses` comes from a new sweep of the original layer. `raw.audit.max_relative_drift` compares the accumulated increments against that sweep at every rank. `rebases` and `uncertain_ranks` use one-based decision numbers. Near minima after an update get a fresh comparison. Remaining ties within the static score tolerance use the smallest original group ID.
+
+For damping, supply the effective moment to `greedy_order` and the raw moment with the same explicit `damping` to `plan`. The planner scores the supplied order independently before applying the guard.
+
 ## Match widths and score retrieval
 
 Use the [seven deletion targets](doc/10-experiments.md#matched-comparisons-and-data) to compare methods at the same physical widths. Each group size describes a separate uniform partition of the layer. The retained width must be a multiple of every group size and the alignment. Ties keep more channels.

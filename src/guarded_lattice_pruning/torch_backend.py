@@ -715,6 +715,29 @@ def sweep_losses(
 
 
 @torch.inference_mode()
+def greedy_order(
+    W: torch.Tensor,
+    H: torch.Tensor,
+    groups,
+    *,
+    policy: TorchPolicy,
+    max_steps: int = 256,
+    rebase_interval: int = 32,
+):
+    """Generate an unguarded order and sweep its losses on the original layer.
+
+    Supply the effective SPD moment as for sweep_losses. A call needs one
+    decision per group and fails before allocation if max_steps is too small.
+    Rebuild from the original layer every rebase_interval deletions and retry
+    failed updates once. Inspect audit for uncertain ranks, rebases and drift.
+    For guarded selection, pass the returned order as candidate to plan.
+    """
+    from ._torch_greedy import generate
+
+    return generate(W, H, groups, policy, max_steps, rebase_interval)
+
+
+@torch.inference_mode()
 def plan(
     W: torch.Tensor,
     H: torch.Tensor,
