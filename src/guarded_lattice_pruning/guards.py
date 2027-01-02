@@ -48,6 +48,34 @@ def _prepare_guard(baseline, candidate, baseline_losses, candidate_losses):
     return baseline, candidate, safe, candidate_in_baseline
 
 
+def _guard_from_flags(baseline, candidate, safe, guard):
+    """Scan decisions from a numerical policy without accepting rounded losses.
+
+    A true flag permits the candidate mask at that rank. Common masks must
+    always be permitted because they use the same loss as the baseline.
+    """
+    n = len(baseline)
+    baseline = validate_order(baseline, n, "baseline")
+    candidate = validate_order(candidate, n, "candidate")
+    if not isinstance(safe, Sequence):
+        raise TypeError("safe must be a sequence of booleans")
+    safe = tuple(safe)
+    if any(type(flag) is not bool for flag in safe):
+        raise TypeError("safe must be a sequence of booleans")
+    if len(safe) != n + 1:
+        raise ValueError(f"safe must contain {n + 1} flags for ranks 0 through {n}")
+    candidate_in_baseline = _prefix_maxima(candidate, baseline)
+    for rank, end in enumerate(candidate_in_baseline):
+        if end == rank and not safe[rank]:
+            raise ValueError(f"cannot veto a common mask at rank {rank}")
+
+    if guard == "segment":
+        return _segment_scan(baseline, candidate, safe, candidate_in_baseline)
+    if guard == "two_pass":
+        return _two_pass_scan(baseline, candidate, safe, candidate_in_baseline)
+    raise ValueError("guard must be 'two_pass' or 'segment'")
+
+
 def segment_guard(
     baseline: Sequence[int],
     candidate: Sequence[int],
@@ -60,9 +88,11 @@ def segment_guard(
     through n deletions and must agree with the other curve at common masks.
     A candidate segment wins if it ties or improves every interior rank.
     """
-    baseline, candidate, safe, candidate_in_baseline = _prepare_guard(
-        baseline, candidate, baseline_losses, candidate_losses
-    )
+    inputs = _prepare_guard(baseline, candidate, baseline_losses, candidate_losses)
+    return _segment_scan(*inputs)
+
+
+def _segment_scan(baseline, candidate, safe, candidate_in_baseline):
     start = 0
     result = []
     for rank in range(1, len(baseline) + 1):
@@ -86,9 +116,11 @@ def two_pass_guard(
     on ties whenever it belongs to a complete path that never exceeds the
     baseline loss (Algorithm 5).
     """
-    baseline, candidate, safe, candidate_in_baseline = _prepare_guard(
-        baseline, candidate, baseline_losses, candidate_losses
-    )
+    inputs = _prepare_guard(baseline, candidate, baseline_losses, candidate_losses)
+    return _two_pass_scan(*inputs)
+
+
+def _two_pass_scan(baseline, candidate, safe, candidate_in_baseline):
     baseline_in_candidate = _prefix_maxima(baseline, candidate)
     n = len(baseline)
 
