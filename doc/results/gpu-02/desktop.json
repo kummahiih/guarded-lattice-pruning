@@ -4,12 +4,22 @@
   "system": "Ubuntu 26.04.1 LTS",
   "platform": "manylinux_2_28_x86_64",
   "abi": "cp314",
-  "evidence": "Contributor-reported desktop metadata and earlier GPU-03 test log. Platform and ABI describe the candidate wheel set. No installed artifact digest or signature was verified.",
+  "evidence": "Contributor-reported desktop metadata, startup hook digest, torch version file and earlier GPU-03 test log. Platform and ABI describe the candidate wheel set. No wheel or host package has been authenticated.",
   "virtual_environment": {
     "version": "3.14.4",
     "include_system_site_packages": false,
     "reported_pth_files": ["distutils-precedence.pth"]
   },
+  "source_samples": {
+    "distutils-precedence.pth": "2638ce9e2500e572a5e0de7faed6661eb569d1b696fcba07b0dd223da5f5d224",
+    "_distutils_hack/__init__.py": "ced72e54431ecf2d8d7dbd8a1e27724f1b171af3ca1503c304bf11c59a7fe861"
+  },
+  "reported_torch_version_file": {
+    "version": "2.16.0+cu132",
+    "cuda": "13.2",
+    "git_version": "3136e671b6655d0fc6b0ac390914ce030fdb473c"
+  },
+  "reported_linux_nvjitlink_requirement": ">=13.2.86,<14",
   "reported_os_packages": {
     "amd64": {
       "libc6": "2.43-2ubuntu2.9",
@@ -355,7 +365,7 @@
   "cuda": {
     "holds": [
       "Driver package provenance and user-space library resolution remain unverified.",
-      "Confirm the mixed CUDA components, exact loaded versions and bulletin applicability."
+      "Confirm the exact loaded CUDA libraries and bulletin applicability."
     ],
     "device_family": "GeForce RTX 4070 Ti",
     "architecture": "8.9",
