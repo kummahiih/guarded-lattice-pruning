@@ -8,10 +8,9 @@ Static pruning at width 920 reduced the export by 12.51% and median CPU latency 
 
 ## Start with the real encoder
 
-Run from the repository root in the existing Linux BERT environment. These commands are opt-in desktop development checks. They do not clear the [framework review](../glp-22/README.md) or authorize an experiment. Use the [pinned inputs](../glp-24/README.md#input-register) only when permitted.
+Run from the repository root with the [repository environment](../../../README.md#python-dependencies) active. These commands are opt-in desktop development checks. They do not clear the [framework review](../glp-22/README.md) or authorize an experiment. Use the [pinned inputs](../glp-24/README.md#input-register) only when permitted.
 
 ```sh
-source "$HOME/.venvs/glp23/bin/activate"
 git log -1 --oneline
 python3 -IB tools/prepare_minilm.py
 python3 -IB tools/run_minilm_trial.py --desktop
@@ -35,14 +34,11 @@ This run establishes size savings. It did not measure retrieval quality or infer
 
 ## Run the SciFact comparison
 
-Only run this section if you have permission to use the corpus, claims and judgments described in the [input register](../glp-24/README.md#input-register). Keep the Parquet reader in a separate preparation environment. These commands leave the GLP-23 environment active for inference.
+Only run this section if you have permission to use the corpus, claims and judgments described in the [input register](../glp-24/README.md#input-register). Preparation uses PyArrow to read Parquet files. Run it and the offline trial in the same environment.
 
 ```sh
-python3 -m venv "$HOME/.venvs/glp25-data"
-prep="$HOME/.venvs/glp25-data/bin/python"
-"$prep" -m pip install --only-binary=:all: pyarrow==27.0.0 numpy==2.6.0
-"$prep" -IB tools/prepare_minilm.py --scifact &&
-  "$HOME/.venvs/glp23/bin/python" -IB tools/run_minilm_trial.py --desktop --scifact
+python3 -IB tools/prepare_minilm.py --scifact &&
+  python3 -IB tools/run_minilm_trial.py --desktop --scifact
 ```
 
 Preparation verifies the published SHA-256 values for the [corpus](https://huggingface.co/datasets/BeIR/scifact/blob/main/corpus/corpus-00000-of-00001.parquet) and [claims](https://huggingface.co/datasets/BeIR/scifact/blob/main/queries/queries-00000-of-00001.parquet) before conversion. It records local hashes for the [two judgment files](https://huggingface.co/datasets/BeIR/scifact-qrels/tree/2938d17dc3b09882fdb8c12bbbe2e2dc0e75a029). The receipts and split hashes detect local drift. They do not provide independent provenance. The runner rechecks all staged files before loading weights.

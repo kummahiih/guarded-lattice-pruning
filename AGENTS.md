@@ -32,6 +32,7 @@ Across all task sequences, implement CUDA support in the first version of each n
 
 ## Scope and evidence
 
+- Keep all Python package requirements in the root [requirements.txt](requirements.txt). Use that file for installation instructions.
 - Use standard-library tests and fixed local fixtures by default. Keep the exact path independent of optional backends. Preserve the [reference results](doc/results/reference-mvp/README.md) as historical evidence. Write any new results separately.
 - Follow the selected task's prerequisites. A reference to a design document is not authorization to install packages, trust a scanner, fetch model weights or datasets, run an external experiment, change CI or publish artifacts. Reuse approval already covering the exact action and inputs. Keep secrets, model files, private calibration rows and caches out of Git.
 - Separate proof scope, exact tests, numerical evidence, calibration scores, held-out quality and hardware measurements. Report fallback and negative results. Never claim that a Python implementation has inherited a Lean proof.

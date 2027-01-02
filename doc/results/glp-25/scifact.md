@@ -70,7 +70,9 @@ Two-pass windows accepted 529 more wins than the segment guard. Both guards prod
 
 ## Reproduction and scope
 
-The contributor ran [`ea781b9`](https://github.com/kummahiih/guarded-lattice-pruning/commit/ea781b9ddfd1103461e11659bf029a420f5c617e) on 2 January 2027, using Python 3.14.4, Torch 2.16.0+cpu, Transformers 5.27.1, NumPy 2.6.0, Tokenizers 0.23.3 and Safetensors 0.8.0. The reported model, dataset and judgment revisions match the [input register](../glp-24/README.md#input-register). Use the [desktop setup](README.md#run-the-scifact-comparison) with permission for the inputs. To reproduce the CPU run from a clone of `kummahiih/guarded-lattice-pruning` with the two environments ready, use a separate checkout at the measured revision.
+The contributor ran [`ea781b9`](https://github.com/kummahiih/guarded-lattice-pruning/commit/ea781b9ddfd1103461e11659bf029a420f5c617e) on 2 January 2027, using Python 3.14.4, Torch 2.16.0+cpu, Transformers 5.27.1, NumPy 2.6.0, Tokenizers 0.23.3 and Safetensors 0.8.0. The reported model, dataset and judgment revisions match the [input register](../glp-24/README.md#input-register).
+
+To repeat the CPU protocol in `kummahiih/guarded-lattice-pruning`, use the current [desktop setup](README.md#run-the-scifact-comparison) with permission for the inputs. Keep that environment active in the separate checkout below. The original run used separate preparation and inference environments. Record the PyTorch build for any new timing comparison.
 
 ```sh
 (
@@ -81,8 +83,8 @@ The contributor ran [`ea781b9`](https://github.com/kummahiih/guarded-lattice-pru
   git worktree add --detach "$run_dir" ea781b9ddfd1103461e11659bf029a420f5c617e
   cd "$run_dir"
   git rev-parse HEAD
-  "$HOME/.venvs/glp25-data/bin/python" -IB tools/prepare_minilm.py --scifact
-  "$HOME/.venvs/glp23/bin/python" -IB tools/run_minilm_trial.py --desktop --scifact
+  python3 -IB tools/prepare_minilm.py --scifact
+  python3 -IB tools/run_minilm_trial.py --desktop --scifact
 )
 ```
 

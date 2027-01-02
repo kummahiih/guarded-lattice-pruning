@@ -1,16 +1,19 @@
-"""Generated Ajax metadata. The opaque placeholders are never valid weights."""
+"""Generated Ajax metadata, opaque placeholders and miniature Safetensors files."""
 
 from fractions import Fraction
 from hashlib import sha256
 from importlib.util import find_spec, module_from_spec
 import json
+from math import prod
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from guarded_lattice_pruning.ajax_inventory import inspect_ajax_inventory
+from guarded_lattice_pruning.ajax_shards import plan_ajax_block, verify_ajax_shards
 from guarded_lattice_pruning.artifact_manifest import verify_artifact_manifest
+from guarded_lattice_pruning.gpu_memory import MemoryPolicy
 
 
 _CONFIG = "config.json"
@@ -29,7 +32,7 @@ def _encode(data):
     return json.dumps(data).encode()
 
 
-class AjaxInventoryTests(unittest.TestCase):
+class _AjaxFixture(unittest.TestCase):
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -95,6 +98,8 @@ class AjaxInventoryTests(unittest.TestCase):
     def inspect(self, pin):
         return inspect_ajax_inventory(self.root, self.manifest, trusted_sha256=pin)
 
+
+class AjaxInventoryTests(_AjaxFixture):
     def test_two_blocks_inventory_and_untargeted_block(self):
         pin = self.stage()
         result = self.inspect(pin)
@@ -444,3 +449,167 @@ class AjaxInventoryTests(unittest.TestCase):
         path = path.rename(self.root / "adapter_model.safetensors")
         with self.assertRaises(ValueError):
             verify("weights")
+
+
+def _pack(header, payload):
+    padded = header + b" " * (-len(header) % 8)
+    return len(padded).to_bytes(8, "little") + padded + payload
+
+
+class AjaxShardTests(_AjaxFixture):
+    def layout(self, shard):
+        header = {}
+        cursor = 0
+        for name, tensor in self.tensors.items():
+            if tensor["shard"] == shard:
+                shape, dtype = tensor["shape"], tensor["dtype"]
+                end = cursor + prod(shape) * {"BF16": 2, "F32": 4}[dtype]
+                header[name] = dict(dtype=dtype, shape=shape, data_offsets=[cursor, end])
+                cursor = end
+        if shard == _ADAPTER:
+            header["__metadata__"] = {"format": "pt"}
+        return header, bytes(cursor)
+
+    def shards(self, **overrides):
+        for name in (_FIRST, _SECOND, _ADAPTER):
+            if name not in overrides:
+                header, payload = self.layout(name)
+                overrides[name] = _pack(_encode(header), payload)
+        return self.stage(**overrides)
+
+    def verify(self, pin):
+        return verify_ajax_shards(self.root, self.manifest, trusted_sha256=pin)
+
+    def test_select_only_mlp_factors_and_budget_one_live_pair(self):
+        inventory = self.verify(self.shards())
+        policy = MemoryPolicy(free_gpu_bytes=1 << 20, other_model_bytes=47, context_bytes=17,
+                              solver_bytes=13, allocator_bytes=5, device_reserve_bytes=23)
+        cpu = plan_ajax_block(inventory, 0, memory=policy, device="cpu")
+        gpu = plan_ajax_block(inventory, 0, memory=policy, device="cuda")
+        gate, query = inventory.adapters
+        self.assertEqual(cpu.folded, (gate,))
+        self.assertEqual(cpu.remaining, (query,))
+        self.assertEqual(cpu.selected, cpu.projections + (gate.a, gate.b))
+        self.assertEqual(gpu.selected, cpu.selected)
+        mapping = max(self.entry(p)["size_bytes"] for p in (_FIRST, _ADAPTER))
+        # 96 FP64 projection entries, 24 FP64 factor entries, 256 diagnostic bytes.
+        work = 8 * (96 + 24) + 256
+        self.assertEqual(cpu.memory.host_bytes, mapping + 64 + work)
+        self.assertEqual(gpu.memory.host_bytes, mapping + 64)
+        self.assertEqual(gpu.memory.total_gpu_bytes, 47 + 17 + 13 + 5 + 64 + work)
+        exact = policy._replace(free_gpu_bytes=gpu.memory.additional_gpu_bytes + 23)
+        self.assertTrue(plan_ajax_block(inventory, 0, memory=exact, device="cuda").memory.accepted)
+        short = exact._replace(free_gpu_bytes=exact.free_gpu_bytes - 1)
+        self.assertFalse(plan_ajax_block(inventory, 0, memory=short, device="cuda").memory.accepted)
+        other = plan_ajax_block(inventory, 1, memory=policy, device="cpu")
+        self.assertEqual(other.selected, other.projections)
+        self.assertEqual(other.remaining, inventory.adapters)
+        self.assertEqual(other.memory.host["factors"], 0)
+
+    def test_exact_target_overrides_and_default_scale(self):
+        self.adapter.update(rank_pattern={_GATE: 1}, alpha_pattern={_GATE: 5})
+        self.tensors[_A]["shape"] = [1, 4]
+        self.tensors[_B]["shape"] = [8, 1]
+        result = self.verify(self.shards())
+        self.assertEqual(result.holds, ("no real loading approval",))
+        gate, query = result.adapters
+        self.assertEqual((gate.rank, gate.alpha, gate.scale), (1, 5, 5))
+        self.assertEqual((query.rank, query.alpha, query.scale), (2, 3, Fraction(3, 2)))
+        # A JSON boolean compares equal to 1 in Python but cannot be a dimension.
+        header, payload = self.layout(_ADAPTER)
+        header[_A]["shape"] = [True, 4]
+        with self.assertRaises(ValueError):
+            self.verify(self.shards(**{_ADAPTER: _pack(_encode(header), payload)}))
+
+    def test_reject_ambiguous_or_malformed_overrides(self):
+        for change in (
+            dict(rank_pattern={"gate_proj": 2}), dict(alpha_pattern={_GATE + ".weight": 4}),
+            dict(alpha_pattern={_GATE.replace("gate", "up"): 1}), dict(rank_pattern=[]),
+            dict(alpha_pattern={_GATE: 0}), dict(alpha_pattern={_GATE: True}),
+            dict(rank_pattern={_GATE: 1025}), dict(use_rslora=True),
+        ):
+            with patch.dict(self.adapter, change), self.subTest(change=change):
+                with self.assertRaises(ValueError):
+                    self.verify(self.shards())
+
+    def test_repinned_bad_framing_duplicate_keys_and_metadata(self):
+        header, payload = self.layout(_ADAPTER)
+        raw = _encode(header)
+        good = _pack(raw, payload)
+        for bad in (
+            ((8 << 20) + 1).to_bytes(8, "little") + good[8:],
+            bytes(8) + good[8:], good[:-1], good + b"x",
+            _pack(raw.replace(b'"dtype":', b'"dtype": "F32", "dtype":', 1), payload),
+            _pack(raw.replace(b'"pt"', b'"other"'), payload),
+            _pack(raw.replace(b'"pt"', b"[" * 1500 + b"]" * 1500), payload),
+            _pack(raw + b"!", payload),
+        ):
+            with self.subTest(prefix=bad[:8], size=len(bad)), self.assertRaises(ValueError):
+                self.verify(self.shards(**{_ADAPTER: bad}))
+
+    def test_repinned_layout_must_match_every_shard(self):
+        for shard in (_FIRST, _SECOND, _ADAPTER):
+            header, payload = self.layout(shard)
+            first, second = list(header)[:2]
+            start, end = header[first]["data_offsets"]
+            for change in (
+                dict(dtype="F16"), dict(shape=header[first]["shape"][::-1]),
+                dict(data_offsets=[False, end]), dict(data_offsets=[start, end - 1]),
+                dict(data_offsets=[start + 1, end + 1]), dict(data_offsets=[0, len(payload) + 1]),
+                dict(extra=0),
+            ):
+                with self.subTest(shard=shard, change=change), patch.dict(header[first], change):
+                    with self.assertRaises(ValueError):
+                        self.verify(self.shards(**{shard: _pack(_encode(header), payload)}))
+            # Keep both individual ranges in bounds and preserve their lengths.
+            overlap = [n - 1 for n in header[second]["data_offsets"]]
+            with patch.dict(header[second], data_offsets=overlap), self.assertRaisesRegex(
+                ValueError, "overlap",
+            ):
+                self.verify(self.shards(**{shard: _pack(_encode(header), payload)}))
+            header["undeclared.weight"] = header.pop(second)
+            with self.subTest(shard=shard), self.assertRaises(ValueError):
+                self.verify(self.shards(**{shard: _pack(_encode(header), payload)}))
+
+    def test_offline_streaming_and_cleanup_even_on_last_byte_tampering(self):
+        # An unrelated tensor spans several verification chunks.
+        self.tensors["router.gate.weight"]["shape"] = [256, 512]
+        pin = self.shards()
+        streams = []
+        original_open = Path.open
+
+        def tracked(path, *args, **kwargs):
+            stream = original_open(path, *args, **kwargs)
+            if path.suffix == ".safetensors":
+                streams.append(stream)
+                read = stream.read
+
+                def bounded(size=-1):
+                    self.assertTrue(0 < size <= 64 << 10)
+                    return read(size)
+
+                stream.read = bounded
+            return stream
+
+        spec = find_spec("guarded_lattice_pruning.ajax_shards")
+        module = module_from_spec(spec)
+        with (
+            patch.dict("sys.modules", dict.fromkeys(("torch", "numpy", "safetensors"))),
+            patch("socket.socket", side_effect=AssertionError("network access")),
+            patch("socket.getaddrinfo", side_effect=AssertionError("DNS lookup")),
+            patch.object(Path, "open", tracked),
+        ):
+            spec.loader.exec_module(module)
+            result = module.verify_ajax_shards(self.root, self.manifest, trusted_sha256=pin)
+            self.assertEqual(result.manifest_sha256, pin)
+            self.assertTrue(streams and all(s.closed for s in streams))
+            for name in (_SECOND, _ADAPTER):
+                with original_open(self.root / name, "r+b") as stream:
+                    stream.seek(-1, 2)
+                    stream.write(b"x")
+                with self.subTest(shard=name), self.assertRaisesRegex(ValueError, "SHA-256"):
+                    self.verify(pin)
+                self.assertTrue(all(s.closed for s in streams))
+                with original_open(self.root / name, "r+b") as stream:
+                    stream.seek(-1, 2)
+                    stream.write(b"\x00")
