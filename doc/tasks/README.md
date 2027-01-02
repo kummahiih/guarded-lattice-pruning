@@ -68,7 +68,8 @@ Each link is a self-contained assignment when read with the shared contract belo
 
 ### Physical exports and pretrained evaluation
 
-- [ ] **GLP-23** [Physically narrow a locally constructed BERT](23-bert-adapter.md) — Prove reduced shapes and standard offline save and reload.
+- [x] **GLP-23** [Physically narrow a locally constructed BERT](23-bert-adapter.md) — Prove reduced shapes and standard offline save and reload.
+  - [Desktop BERT results](../results/glp-23/README.md) — All 5 tests in `test_bert_adapter.py` passed with no skips, including stock offline reload. Narrowing both blocks from 12 to 6 channels saved 204 parameters and 817 export bytes. All 317 standard-library and 52 numerical tests passed on the worker at `3fb9f26`. Accepted for GLP-23 development only. Formal acceptance still requires the [GLP-22 review](../results/glp-22/README.md).
 - [ ] **GLP-24** [Prepare the MiniLM trial and validate local inputs](24-minilm-preflight.md) — Freeze the experiment and verify artifact, data and resource constraints.
 - [ ] **GLP-25** [Measure the first pretrained compression trial](25-minilm-trial.md) — Evaluate quality and resource use on physically narrower stock exports.
 
