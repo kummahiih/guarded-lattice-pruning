@@ -99,17 +99,18 @@ def try_fp32(W, metric, groups, proposal, policy, window_size, numerical):
             report = report._replace(curves=(baseline.audit, candidate.audit))
 
         step = "comparison"
-        effective, floor = comparison_policy(report.curves, numerical)
-        if candidate is not None and candidate is not baseline:
-            close, conflicts = screen_comparisons(
-                baseline.order, candidate.order, baseline.losses, candidate.losses,
-                effective, floor,
-            )
-            report = report._replace(uncertain_ranks=close, conflicting_ranks=conflicts)
-            if conflicts:
-                return None, report._replace(replay_reason="conflicting FP32 common masks")
-            if close:
-                return None, report._replace(replay_reason="uncertain FP32 losses")
+        with stage("audit"):
+            effective, floor = comparison_policy(report.curves, numerical)
+            if candidate is not None and candidate is not baseline:
+                close, conflicts = screen_comparisons(
+                    baseline.order, candidate.order, baseline.losses, candidate.losses,
+                    effective, floor,
+                )
+                report = report._replace(uncertain_ranks=close, conflicting_ranks=conflicts)
+                if conflicts:
+                    return None, report._replace(replay_reason="conflicting FP32 common masks")
+                if close:
+                    return None, report._replace(replay_reason="uncertain FP32 losses")
         return (scores, baseline, proposal, candidate, None, windows), report
     except (ValueError, RuntimeError, MemoryError, OverflowError) as error:
         return None, report._replace(replay_reason=f"FP32 pass failed during {step} ({error})")

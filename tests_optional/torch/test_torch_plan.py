@@ -276,7 +276,8 @@ class TorchPlanTests(unittest.TestCase):
             self.assertEqual(bool(sync.call_count), DEVICE.type == "cuda")
         self.assertEqual(timed.order, normal.order)
         stages = timed.audit.stage_seconds
-        for key in ("scores", "static_curve", "candidate_curve", "guard", "exports", "transfers"):
+        for key in ("scores", "static_curve", "candidate_curve", "guard", "exports",
+                    "transfers", "audit"):
             self.assertGreaterEqual(stages[key], 0.0)
         p0, p2 = (normal.fits[rank].audit.plan.policy for rank in (0, 2))
         field = "other_model_bytes" if DEVICE.type == "cuda" else "host_workspace_bytes"

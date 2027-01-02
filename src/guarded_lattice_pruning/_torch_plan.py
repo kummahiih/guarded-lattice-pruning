@@ -82,8 +82,9 @@ def _score_paths(W, H, groups, proposal, policy, damping, bias, window_size, fp3
         # pivot or asymmetry. The shifted copy, if needed, is a fresh input.
         resident = ("weights",) if damping else ("moment", "weights")
         backend._score_plan(len(W), len(H), groups, policy, device, resident)
-        backend._check_layer(W, H)
-        backend._checked_factor(H, 64 * len(H) * torch.finfo(W.dtype).eps)
+        with stage("audit"):
+            backend._check_layer(W, H)
+            backend._checked_factor(H, 64 * len(H) * torch.finfo(W.dtype).eps)
     if damping:
         metric = H.clone()
         metric.diagonal().add_(damping)
@@ -280,17 +281,18 @@ def build_plan(
         if alternative is not None and alternative is not baseline:
             curves += (alternative.audit,)
 
-        numerical, floor = comparison_policy(curves, numerical)
-        if len(curves) == 2 and baseline.audit.dtype == torch.float64:
-            # A material inconsistency persisting at audit precision
-            # disqualifies the challenger. Roundoff uses one common loss.
-            _, conflicts = screen_comparisons(
-                baseline.order, alternative.order, baseline.losses, alternative.losses,
-                numerical, floor,
-            )
-            if conflicts:
-                failure = f"conflicting FP64 common masks at ranks {conflicts}"
-                alternative = None
+        with stage("audit"):
+            numerical, floor = comparison_policy(curves, numerical)
+            if len(curves) == 2 and baseline.audit.dtype == torch.float64:
+                # A material inconsistency persisting at audit precision
+                # disqualifies the challenger. Roundoff uses one common loss.
+                _, conflicts = screen_comparisons(
+                    baseline.order, alternative.order, baseline.losses, alternative.losses,
+                    numerical, floor,
+                )
+                if conflicts:
+                    failure = f"conflicting FP64 common masks at ranks {conflicts}"
+                    alternative = None
         fits = _Fits(
             W, H, groups, policy, damping, bias, export_dtype,
             check_storage=fp32 or export_dtype != torch.float64,
