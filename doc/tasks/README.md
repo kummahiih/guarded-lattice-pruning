@@ -104,8 +104,8 @@ Read the [PyTorch plan, memory limits and tests](gpu/README.md) alongside each a
   - [Desktop results](../results/gpu-10/README.md) at `90f1aae` — `test_torch_precision.py` passed 17 tests and full PyTorch discovery passed 115 on each of CPU and CUDA (RTX 4070 Ti) with no reported skips. Both used PyTorch `2.16.0+cu132`. All 332 standard-library tests passed without skips, including 3 in `test_precision_scope.py`, 11 in `test_numerical_selection.py` and 28 in `test_gpu_memory.py`.
 - [x] **GPU-11** [Verify the optimizer on a real CUDA device](gpu/11-cuda-parity.md) — Verify actual device use and quantify drift on matched inputs.
   - [Desktop results](../results/gpu-11/README.md) at `d4c252e` — `test_cuda_optimizer.py` and full CUDA discovery each passed the same 6 tests. Both traces recorded 2,164 kernels on the RTX 4070 Ti. All decisions matched across CPU and CUDA in FP64 and audited FP32. Full PyTorch discovery passed 115 tests on each device. All 347 standard-library tests passed. No skips were reported.
-- [ ] **GPU-12** [Measure CPU versus CUDA on desktop-sized layers](gpu/12-benchmark.md) — Report crossover, memory peaks and whether GPU acceleration helps.
-  - [Benchmark procedure](../results/gpu-12/README.md) — All 6 reporting tests in `test_cuda_benchmark.py` and 375 standard-library tests passed without skips, including 4 memory checks in `test_benchmark_memory.py`. The worker lacks PyTorch and CUDA. Full optional suites and paired desktop measurements are pending.
+- [x] **GPU-12** [Measure CPU versus CUDA on desktop-sized layers](gpu/12-benchmark.md) — Report crossover, memory peaks and whether GPU acceleration helps.
+  - [Desktop benchmark](../results/gpu-12/README.md) at `01ce9fb` — The RTX 4070 Ti won 17 of 18 warmed comparisons at matched quality. CPU won all first calls at widths 768 and 1,536. The time budget excluded 11,008 and 12,288. All 6 tests in `test_cuda_benchmark.py`, 12 full CUDA tests, 115 PyTorch tests on each device and 375 standard-library tests passed without reported skips.
 
 ## Ajax-9B
 
