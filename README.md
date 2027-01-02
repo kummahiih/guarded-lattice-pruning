@@ -351,5 +351,6 @@ GLP23_LOCAL_DEV=1 PYTHONPATH=src python3 -B -m unittest discover \
 - [Validation report](doc/results/reference-mvp/README.md) and [reproduction instructions](doc/results/reference-mvp/diagnostics/README.md) cover the small executable networks, archived MNIST replay and CPU measurements.
 - [Algorithms and assumptions](doc/03-published-algorithms.md) and [verification scope](doc/01-evidence.md) connect the library to Pauli Rikula’s paper [*Can a lattice filtration improve channel pruning?*](https://certxiv.org/abs/certxiv:2701.00007v1). The Lean verification covers the mapped mathematical declarations. Python behavior is checked separately by tests.
 - [Design plans](doc/README.md), [task queue](doc/tasks/README.md) and [contributor instructions](AGENTS.md) describe ongoing work.
+- For planned [Ajax-9B experiments](doc/tasks/ajax/README.md), use **“Implement the next Ajax task.”** in a repository thread. The [Ajax queue](doc/tasks/README.md#ajax-9b) tracks one testable assignment per thread.
 
 **Author** Pauli Rikula · [Apache License 2.0](LICENSE)

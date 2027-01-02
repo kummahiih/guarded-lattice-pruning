@@ -6,6 +6,8 @@ In a thread opened on this repository, say **“Implement the next task.”** In
 
 To focus on the [GPU optimizer](#gpu-optimizer) after GLP-12, say **“Implement the next GPU task.”** This selects only the first unchecked GPU entry. The ordinary prompt still follows file order, with GLP-01 through GLP-25 first.
 
+To focus on [Ajax-9B](#ajax-9b), say **“Implement the next Ajax task.”** In an unbound thread, say **“Implement the next Ajax task in kummahiih/guarded-lattice-pruning. Read AGENTS.md first.”** Repeat this prompt after each merge. It selects only the first unchecked AJAX entry.
+
 ## Ordered tasks
 
 Each link is a self-contained assignment when read with the shared contract below. Take the first unchecked item in the requested scope. Use the prerequisites for that sequence. Keep progress here so a new thread can recover it from Git. Use one thread at a time. Start the next one after the previous change reaches `main`, or name the same working branch in both threads.
@@ -102,6 +104,22 @@ Read the [PyTorch plan, memory limits and tests](gpu/README.md) alongside each a
 - [ ] **GPU-11** [Verify the optimizer on a real CUDA device](gpu/11-cuda-parity.md) — Verify actual device use and quantify drift on matched inputs.
 - [ ] **GPU-12** [Measure CPU versus CUDA on desktop-sized layers](gpu/12-benchmark.md) — Report crossover, memory peaks and whether GPU acceleration helps.
 
+## Ajax-9B
+
+Read the [Ajax plan and test instructions](ajax/README.md) with the selected prompt. Start after GLP-16, GLP-17 and GPU-07, then proceed in AJAX order. There is no dependency on the MiniLM trial or the remaining GPU tasks. AJAX-01 through AJAX-05 use generated inputs. From AJAX-06 onward, completion requires results from authorized real runs. The task prompt alone does not authorize downloads or external runs.
+
+- [ ] **AJAX-01** [Check the Ajax model and adapter inventory](ajax/01-inventory.md) — Validate a synthetic snapshot and identify the exact metadata needed for a real run.
+- [ ] **AJAX-02** [Narrow a synthetic Qwen-style gated MLP](ajax/02-gated-mlp.md) — Keep the two producer projections aligned and check a compact refit against its padded equivalent.
+- [ ] **AJAX-03** [Estimate Ajax workspace before allocating tensors](ajax/03-memory.md) — Check the 12 GiB desktop plan for one block and bounded model streaming.
+- [ ] **AJAX-04** [Handle rank-deficient calibration explicitly](ajax/04-damping.md) — Refit on a declared positive shift and audit both raw and regularized loss.
+- [ ] **AJAX-05** [Read one verified block with its LoRA updates](ajax/05-reader.md) — Load miniature Safetensors shards selectively and prove adapter equivalence before pruning.
+- [ ] **AJAX-06** [Collect real Ajax calibration inputs](ajax/06-calibration.md) — Stream the gated activations for one chosen text block and verify teacher parity.
+- [ ] **AJAX-07** [Compress one real Ajax MLP](ajax/07-one-block.md) — Measure a physically narrower block against the original and a padded refit.
+- [ ] **AJAX-08** [Compare guarded Ajax pruning orders](ajax/08-candidates.md) — Measure when local lattice proposals beat sensitivity and survive nesting and storage casts.
+- [ ] **AJAX-09** [Prune the Ajax text stack one block at a time](ajax/09-all-blocks.md) — Apply a common legal width with independent channel IDs and bounded storage.
+- [ ] **AJAX-10** [Reload and evaluate compressed Ajax](ajax/10-reload.md) — Check stock offline reload, quality and inference cost against the original teacher.
+- [ ] **AJAX-11** [Benchmark pruning plus quantization](ajax/11-quantization.md) — Measure incremental savings against matched quantization alone on the desktop.
+
 ## Milestones
 
 | After | What a caller can do | Evidence |
@@ -119,6 +137,9 @@ Read the [PyTorch plan, memory limits and tests](gpu/README.md) alongside each a
 | GLP-25 | Evaluate a pretrained model | Reproducible, rights-cleared trial including negative results |
 | GPU-07 | Optimize supplied orders and reconstruct requested budgets with PyTorch | CPU tensor parity with the exact reference and explicit device selection |
 | GPU-12 | Assess whether the GPU saves preparation time | Paired CPU and CUDA timings, memory peaks and error checks |
+| AJAX-07 | Narrow one real Ajax MLP | Executed shapes, held-out block error, parameter and memory measurements |
+| AJAX-10 | Reload a smaller Ajax model offline | Stock reload, paired text quality, latency and throughput |
+| AJAX-11 | Assess whether pruning adds value after quantization | Matched quantized runs with and without pruning |
 
 ## Shared contract
 
@@ -139,7 +160,7 @@ From the repository root, use the standard-library suite with the source directo
 PYTHONPATH=src python3 -B -S -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-Run the focused command in the selected assignment and the full standard-library suite above. For GPU tasks follow the [device-specific test instructions](gpu/README.md#tests-and-handoff). For GLP numerical work, also run the first command below in the reviewed numerical environment. For model integration work, run both optional suites in the applicable reviewed environments. These optional directories appear with their first tasks.
+Run the focused command in the selected assignment and the full standard-library suite above. For GPU tasks follow the [device-specific test instructions](gpu/README.md#tests-and-handoff). For Ajax tasks follow the [Ajax test instructions](ajax/README.md#tests-and-handoff). For GLP numerical work, also run the first command below in the reviewed numerical environment. For GLP model integration work, run both optional suites in the applicable reviewed environments. These optional directories appear with their first tasks.
 
 ```sh
 PYTHONPATH=src python3 -B -m unittest discover -s tests_optional/numerical -p 'test_*.py' -v
