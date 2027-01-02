@@ -2,7 +2,9 @@ import math
 import unittest
 from unittest.mock import Mock
 
-from guarded_lattice_pruning._numerical_guard import NumericalPolicy, select, static_selection
+from guarded_lattice_pruning._numerical_guard import (
+    NumericalPolicy, screen_comparisons, select, static_selection,
+)
 
 
 BASELINE = (0, 2, 1)
@@ -12,6 +14,32 @@ ALTERNATIVE = (0.0, 3.0, 38 / 9, 26.0)
 
 
 class NumericalSelectionTests(unittest.TestCase):
+    def test_screen_separates_close_comparisons_from_common_mask_conflicts(self):
+        baseline, proposal = (0, 1, 2, 3), (1, 0, 3, 2)
+        a = (0, 1, 3, 5, 12)
+        b = (0, 1.125, 3.125, 6, math.nextafter(12, 0))
+        # A caller margin can include rank 1, but cannot excuse a change
+        # of the same size for the identical mask at rank 2.
+        close, conflicts = screen_comparisons(
+            baseline, proposal, a, b, NumericalPolicy(absolute_tolerance=0.125), 1e-5,
+        )
+        self.assertEqual(close, (1,))
+        self.assertEqual(conflicts, (2,))
+
+    def test_screen_uses_each_prefix_scale_including_zero(self):
+        close, conflicts = screen_comparisons(
+            (0, 1, 2), (1, 2, 0), (0, 0, 1e-12, 1e30), (0, 0, 2e-12, 1e30),
+            NumericalPolicy(1e-4), 1e-4,
+        )
+        self.assertEqual(close, (1,))
+        self.assertFalse(conflicts)
+
+    def test_screen_rejects_nonfinite_values_even_at_a_common_mask(self):
+        with self.assertRaises(ValueError):
+            screen_comparisons(
+                (0, 1), (1, 0), (0, 1, 2), (0, 1, math.nan), NumericalPolicy(), 1e-5,
+            )
+
     def test_switch_uses_the_source_mask_at_every_rank(self):
         args = BASELINE, CANDIDATE, STATIC, ALTERNATIVE
         one = select(*args, "two_pass", NumericalPolicy(), self.fail)

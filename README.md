@@ -203,11 +203,39 @@ To generate a restricted challenger, replace `candidate=(1, 0, 2)` with `window_
 
 `TorchPolicy.window_batch` limits the number of subset matrices factored together. The memory planner may reduce it further. Inspect `result.audit.windows` for the batch limit used, the number of subsets including empty sets, and `fallbacks`, a mapping from zero-based window numbers to reasons. A zero scale, failed subset factor or unresolved comparison keeps that window in static order. Equal minima use original group IDs.
 
-Pass the raw moment and set `damping` explicitly. Each distinct order needs one sweep. Shared masks use the static loss. Close comparisons get two direct fits and unresolved ranks veto the challenger. `audit.numerical` records the effective relative and absolute tolerances, including the FP64 conditioning allowance. These comparisons concern calibration on this layer only.
+Pass the raw moment and set `damping` explicitly. Each distinct order needs one sweep per precision. Shared masks use the static loss. Close FP64 comparisons get two direct fits and unresolved ranks veto the challenger. `audit.numerical` records the effective relative and absolute tolerances, including the conditioning allowance. These comparisons concern calibration on this layer only.
 
-The planner releases sweep factors, then refits requested masks from the original weights in input ID order. `losses` reports the FP64 curve. With `export_dtype=torch.float32`, inspect `fits[r].optimized_loss` for the stored weights. The planner checks a competing export against a static fit in the same dtype. A reversed or unresolved gain restores the entire static path. Check `fallback_reason`, `audit.sources`, `audit.vetoed_ranks` and `audit.stored_comparisons` for the decisions. A failed baseline raises an error.
+The planner releases sweep factors, then refits requested masks from the original weights in input ID order. By default `losses` reports the FP64 curve. With `export_dtype=torch.float32`, inspect `fits[r].optimized_loss` for the stored weights. The planner checks a competing export against a static fit in the same dtype. A reversed or unresolved gain restores the entire static path. Check `fallback_reason`, `audit.sources`, `audit.vetoed_ranks` and `audit.stored_comparisons` for the decisions. A failed baseline raises an error.
 
 Set `profile=True` to collect exclusive wall times in `audit.stage_seconds`. The breakdown separates host guard decisions, scoring, sweeps, validation, exports and transfers of indices and summaries. Stages include Python overhead. Profiling synchronizes the selected CUDA device at stage boundaries. Reserve memory for backend scratch, other resident tensors and Python containers in the [memory policy](src/guarded_lattice_pruning/gpu_memory.py).
+
+### Audit FP32 planning
+
+Inside `example`, keep the original FP64 teacher and raw moment. To request FP32 scores and loss curves, use the following call. Weight storage is a separate choice.
+
+```python
+result = backend.plan(
+    W, H, ((0,), (1,), (2,)), budgets=[2], candidate=(1, 0, 2),
+    policy=policy._replace(dtype=torch.float32), export_dtype=torch.float32,
+)
+print(result.audit.dtype, result.audit.fp32.replay_reason)
+print(result.fits[2].audit.dtype, result.fits[2].weights.dtype)
+```
+
+| Stage | Precision on the requested device |
+|---|---|
+| Calibration, input validation, damping and conditional windows | FP64 |
+| Group scores, triangular sweeps and energy accumulation | FP32 on the first attempt, FP64 on replay |
+| Refits and loss checks on stored coefficients | FP64 |
+| Exported weights | `export_dtype`, FP64 by default |
+
+Use the FP64 policy for calibration and standalone operations, including greedy generation. Supply an independently computed FP64 moment. Widening a rounded FP32 moment cannot restore the original values. The planner checks the raw moment and applies any damping before making FP32 copies.
+
+An uncertain score order, zero or subnormal score, close loss comparison, conflicting shared mask or failed FP32 stage triggers one complete FP64 replay. The planner releases FP32 buffers first and checks the memory limits again. It uses the same teacher, effective moment and device. An unreliable FP64 baseline stops the call. A persistent challenger failure keeps the static path.
+
+Inspect `audit.fp32` for the initial order, score and curve diagnostics, `uncertain_ranks`, `conflicting_ranks` and `replays`. The final `audit.dtype` identifies the precision used for the decision. `audit.rechecked_ranks` lists direct FP64 comparisons. Every competing export is compared with a freshly fitted baseline in the same storage dtype. These checks provide numerical evidence for this layer.
+
+The opt-in path disables autocast and sets IEEE matmul during the call. It uses the [designated desktop build](doc/results/gpu-02/desktop.md) to save inherited precision settings and restores them on exit. Avoid concurrent changes to process-wide precision settings.
 
 ### Compare recomputed greedy pruning with static scoring
 

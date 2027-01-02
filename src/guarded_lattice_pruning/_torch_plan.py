@@ -7,8 +7,10 @@ from typing import NamedTuple
 import torch
 
 from . import torch_backend as backend
-from ._numerical_guard import NumericalPolicy, select, static_selection
+from ._numerical_guard import NumericalPolicy, screen_comparisons, select, static_selection
 from ._stage_timer import stage, stage_timer
+from ._torch_fp32 import FP32Audit, comparison_policy, try_fp32
+from ._torch_precision_scope import audited_precision
 from ._torch_windows import WindowAudit, window_proposal
 from .filtration import _validate_window_size
 from .geometry import coordinates, validate_groups, validate_order
@@ -16,6 +18,13 @@ from .planner import _requested_budgets
 
 
 class PlanAudit(NamedTuple):
+    """dtype is the final score and sweep precision, independent of export_dtype.
+
+    All tensor stages run on device. Window proposals, validation refits and
+    requested coefficient solves use the original FP64 layer. fp32 records
+    the lower precision attempt even when all decisions were replayed.
+    """
+
     device: torch.device
     dtype: torch.dtype
     export_dtype: torch.dtype
@@ -33,6 +42,7 @@ class PlanAudit(NamedTuple):
     validation_refits: int
     stage_seconds: Mapping[str, float]
     windows: WindowAudit | None
+    fp32: FP32Audit | None = None
 
 
 class TensorPlan(NamedTuple):
@@ -58,41 +68,38 @@ def _challenger(operation, function, *args, **kwargs):
         raise _ChallengerFailed(f"{operation} failed ({error})") from error
 
 
-def _reserve(policy, device, *, resident=0, host=0):
-    """Charge tensors retained across calls to the individual stage planners."""
-    memory = policy.memory
-    if device.type == "cpu":
-        host += resident
-    else:
-        memory = memory._replace(other_model_bytes=memory.other_model_bytes + resident)
-    memory = memory._replace(host_workspace_bytes=memory.host_workspace_bytes + host)
-    return policy._replace(memory=memory)
-
-
-def _score_paths(W, H, groups, proposal, policy, damping, bias, window_size):
+def _score_paths(W, H, groups, proposal, policy, damping, bias, window_size, fp32, numerical):
     device = W.device
     extra = 0 if bias is None else bias.numel() * bias.element_size()
     if bias is not None and not backend._read(backend._finite(bias)):
         raise ValueError("nonfinite bias")
     if damping:
         extra += H.numel() * H.element_size()
-    policy = _reserve(policy, device, resident=extra)
+    policy = backend._reserve(policy, device, resident=extra)
     metric = H
-    if damping:
-        # Keep raw H for refits and check it before applying the shift.
-        # The shifted copy is a fresh allocation during this preflight.
-        backend._plan(
-            "curve", len(H), len(W), policy, device, group_width=len(groups[0]),
-            resident_inputs=("weights",), rhs_width=policy.rhs_width,
-            state=8 * (8 * len(H) + 32),
-        )
+    if damping or fp32:
+        # Check the raw reference before either operation can hide a bad
+        # pivot or asymmetry. The shifted copy, if needed, is a fresh input.
+        resident = ("weights",) if damping else ("moment", "weights")
+        backend._score_plan(len(W), len(H), groups, policy, device, resident)
         backend._check_layer(W, H)
         backend._checked_factor(H, 64 * len(H) * torch.finfo(W.dtype).eps)
+    if damping:
         metric = H.clone()
         metric.diagonal().add_(damping)
 
+    report = None
+    if fp32:
+        paths, report = try_fp32(W, metric, groups, proposal, policy, window_size, numerical)
+        if paths is not None:
+            return (*paths, report)
+
+    # FP32 scratch has gone out of scope. Replan each stage in FP64 on
+    # the same device, using the original teacher and effective moment.
     with stage("scores"):
         scores = backend.shared_static_order(W, metric, groups, policy=policy)
+        if report is not None:
+            scores = scores._replace(audit=scores.audit._replace(rechecks=report.replays))
     with stage("static_curve"):
         baseline = backend.sweep_losses(W, metric, groups, scores.order, policy=policy)
     candidate = None
@@ -124,16 +131,17 @@ def _score_paths(W, H, groups, proposal, policy, damping, bias, window_size):
                 )
         except _ChallengerFailed as error:
             failure = str(error)
-    return scores, baseline, proposal, candidate, failure, windows
+    return scores, baseline, proposal, candidate, failure, windows, report
 
 
 class _Fits:
     """Refit original coordinates on demand without retaining sweep factors."""
 
-    def __init__(self, W, H, groups, policy, damping, bias, export_dtype):
+    def __init__(self, W, H, groups, policy, damping, bias, export_dtype, *, check_storage):
         self.W, self.H, self.groups = W, H, groups
         self.policy, self.damping, self.bias = policy, damping, bias
         self.export_dtype = export_dtype
+        self.check_storage = check_storage
         self.calls = 0
         self.kept_bytes = 0
         self.fits = {}
@@ -144,7 +152,7 @@ class _Fits:
         self.calls += 1
         return backend.refit(
             self.W, self.H, coordinates(self.groups, order[:rank]),
-            policy=_reserve(self.policy, self.W.device, resident=self.kept_bytes),
+            policy=backend._reserve(self.policy, self.W.device, resident=self.kept_bytes),
             bias=self.bias, damping=self.damping, export_dtype=dtype,
         )
 
@@ -160,7 +168,7 @@ class _Fits:
         # Only the scalar loss survives a baseline validation refit. Both
         # objectives are measured on the weights in their actual storage dtype.
         a = selection.static_losses[rank]
-        if self.export_dtype != torch.float64:
+        if self.check_storage:
             with stage("validation"):
                 a = self._fit(baseline, rank, self.export_dtype).optimized_loss
         fit = _challenger(
@@ -226,7 +234,11 @@ def build_plan(
     W, H, groups, budgets, *, policy, candidate, guard, numerical, damping,
     bias, export_dtype, profile, window_size,
 ):
-    device = backend._target(policy)
+    device = backend._target(policy, planning=True)
+    fp32 = policy.dtype == torch.float32
+    # Only the disposable pass uses reduced precision. In particular,
+    # neither the teacher nor the reference moment is widened from FP32.
+    policy = policy._replace(dtype=torch.float64)
     if type(profile) is not bool:
         raise TypeError("profile must be a boolean")
     if guard not in ("two_pass", "segment"):
@@ -249,7 +261,8 @@ def build_plan(
     requested = _requested_budgets(budgets, n)
     # Reserve compact host data across stages. The caller budgets Python
     # container overhead and any unrelated model state in MemoryPolicy.
-    policy = _reserve(policy, device, host=8 * (8 * (n + 1) + 2 * len(requested)))
+    vectors = 8 + (6 if fp32 else 0)
+    policy = backend._reserve(policy, device, host=8 * (vectors * (n + 1) + 2 * len(requested)))
 
     def sync():
         if device.type == "cuda":
@@ -257,22 +270,31 @@ def build_plan(
 
     with (
         stage_timer(sync if profile else None) as seconds,
-        torch.autocast(device.type, enabled=False),
+        audited_precision(device) if fp32 else torch.autocast(device.type, enabled=False),
     ):
         with stage("preparation"):
-            scores, baseline, candidate, alternative, failure, windows = _score_paths(
-                W, H, groups, candidate, policy, damping, bias, window_size,
+            scores, baseline, candidate, alternative, failure, windows, report = _score_paths(
+                W, H, groups, candidate, policy, damping, bias, window_size, fp32, numerical,
             )
         curves = (baseline.audit,)
         if alternative is not None and alternative is not baseline:
             curves += (alternative.audit,)
 
-        # The comparison threshold is local to each pair of masks. Include
-        # a conditioning-based FP64 floor, independent of fixture tolerances.
-        floor = max(curve.relative_tolerance / curve.rcond for curve in curves)
-        numerical = numerical._replace(relative_tolerance=max(floor, numerical.relative_tolerance))
-        numerical.validate()
-        fits = _Fits(W, H, groups, policy, damping, bias, export_dtype)
+        numerical, floor = comparison_policy(curves, numerical)
+        if len(curves) == 2 and baseline.audit.dtype == torch.float64:
+            # A material inconsistency persisting at audit precision
+            # disqualifies the challenger. Roundoff uses one common loss.
+            _, conflicts = screen_comparisons(
+                baseline.order, alternative.order, baseline.losses, alternative.losses,
+                numerical, floor,
+            )
+            if conflicts:
+                failure = f"conflicting FP64 common masks at ranks {conflicts}"
+                alternative = None
+        fits = _Fits(
+            W, H, groups, policy, damping, bias, export_dtype,
+            check_storage=fp32 or export_dtype != torch.float64,
+        )
         with stage("guard"):
             choice, veto = _decide(baseline, alternative, guard, numerical, fits)
         failure = failure or veto
@@ -292,10 +314,10 @@ def build_plan(
                 fits.export(requested, baseline.order, selected, numerical)
 
     audit = PlanAudit(
-        device, W.dtype, export_dtype, damping, guard, numerical, scores.audit,
+        device, scores.audit.dtype, export_dtype, damping, guard, numerical, scores.audit,
         curves, selected.sources, choice.rechecked_ranks, choice.vetoed_ranks,
         fits.export_veto_rank, MappingProxyType(fits.comparisons), len(fits.fits),
-        fits.calls - len(fits.fits), MappingProxyType(seconds), windows,
+        fits.calls - len(fits.fits), MappingProxyType(seconds), windows, report,
     )
     return TensorPlan(
         baseline.order, candidate, selected.static_losses, selected.candidate_losses,
