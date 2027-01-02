@@ -1,6 +1,7 @@
 """Tensor stages for one static path and at most one supplied challenger."""
 
 from collections.abc import Mapping
+from functools import partial
 from types import MappingProxyType
 from typing import NamedTuple
 
@@ -43,6 +44,8 @@ class PlanAudit(NamedTuple):
     stage_seconds: Mapping[str, float]
     windows: WindowAudit | None
     fp32: FP32Audit | None = None
+    psd: backend.PSDAudit | None = None
+    static_scores: tuple[float, ...] = ()
 
 
 class TensorPlan(NamedTuple):
@@ -68,7 +71,7 @@ def _challenger(operation, function, *args, **kwargs):
         raise _ChallengerFailed(f"{operation} failed ({error})") from error
 
 
-def _score_paths(W, H, groups, proposal, policy, damping, bias, window_size, fp32, numerical):
+def _prepare_metric(W, H, groups, policy, damping, bias, fp32, allow_psd):
     device = W.device
     extra = 0 if bias is None else bias.numel() * bias.element_size()
     if bias is not None and not backend._read(backend._finite(bias)):
@@ -77,6 +80,7 @@ def _score_paths(W, H, groups, proposal, policy, damping, bias, window_size, fp3
         extra += H.numel() * H.element_size()
     policy = backend._reserve(policy, device, resident=extra)
     metric = H
+    psd = None
     if damping or fp32:
         # Check the raw reference before either operation can hide a bad
         # pivot or asymmetry. The shifted copy, if needed, is a fresh input.
@@ -84,11 +88,17 @@ def _score_paths(W, H, groups, proposal, policy, damping, bias, window_size, fp3
         backend._score_plan(len(W), len(H), groups, policy, device, resident)
         with stage("audit"):
             backend._check_layer(W, H)
-            backend._checked_factor(H, 64 * len(H) * torch.finfo(W.dtype).eps)
+            if allow_psd:
+                psd = backend._check_psd(H, damping)
+            else:
+                backend._checked_factor(H, 64 * len(H) * torch.finfo(W.dtype).eps)
     if damping:
         metric = H.clone()
         metric.diagonal().add_(damping)
+    return metric, policy, psd
 
+
+def _score_paths(W, metric, groups, proposal, policy, window_size, fp32, numerical):
     report = None
     if fp32:
         paths, report = try_fp32(W, metric, groups, proposal, policy, window_size, numerical)
@@ -138,11 +148,12 @@ def _score_paths(W, H, groups, proposal, policy, damping, bias, window_size, fp3
 class _Fits:
     """Refit original coordinates on demand without retaining sweep factors."""
 
-    def __init__(self, W, H, groups, policy, damping, bias, export_dtype, *, check_storage):
+    def __init__(self, W, H, groups, policy, damping, bias, export_dtype, *, check_storage, psd):
         self.W, self.H, self.groups = W, H, groups
         self.policy, self.damping, self.bias = policy, damping, bias
         self.export_dtype = export_dtype
         self.check_storage = check_storage
+        self.refit = backend.refit if psd is None else partial(backend._refit, psd=psd)
         self.calls = 0
         self.kept_bytes = 0
         self.fits = {}
@@ -151,7 +162,7 @@ class _Fits:
 
     def _fit(self, order, rank, dtype):
         self.calls += 1
-        return backend.refit(
+        return self.refit(
             self.W, self.H, coordinates(self.groups, order[:rank]),
             policy=backend._reserve(self.policy, self.W.device, resident=self.kept_bytes),
             bias=self.bias, damping=self.damping, export_dtype=dtype,
@@ -233,7 +244,7 @@ def _decide(baseline, candidate, guard, numerical, fits):
 
 def build_plan(
     W, H, groups, budgets, *, policy, candidate, guard, numerical, damping,
-    bias, export_dtype, profile, window_size,
+    bias, export_dtype, profile, window_size, allow_psd,
 ):
     device = backend._target(policy, planning=True)
     fp32 = policy.dtype == torch.float32
@@ -249,7 +260,9 @@ def build_plan(
     if not isinstance(numerical, NumericalPolicy):
         raise TypeError("numerical must be a NumericalPolicy")
     numerical.validate()
-    damping = backend._damping(damping)
+    damping = backend._damping(damping, allow_psd=allow_psd)
+    if allow_psd and fp32:
+        raise ValueError("allow_psd requires FP64 planning")
     _, d = backend._layer_shape(W, H, device, policy.dtype, bias)
     groups = validate_groups(groups, d)
     n = len(groups)
@@ -274,9 +287,14 @@ def build_plan(
         audited_precision(device) if fp32 else torch.autocast(device.type, enabled=False),
     ):
         with stage("preparation"):
-            scores, baseline, candidate, alternative, failure, windows, report = _score_paths(
-                W, H, groups, candidate, policy, damping, bias, window_size, fp32, numerical,
+            metric, scoring_policy, psd = _prepare_metric(
+                W, H, groups, policy, damping, bias, fp32, allow_psd,
             )
+            scores, baseline, candidate, alternative, failure, windows, report = _score_paths(
+                W, metric, groups, candidate, scoring_policy, window_size, fp32, numerical,
+            )
+            # Refits shift their own gathered copy of H in place.
+            del metric
         curves = (baseline.audit,)
         if alternative is not None and alternative is not baseline:
             curves += (alternative.audit,)
@@ -295,7 +313,7 @@ def build_plan(
                     alternative = None
         fits = _Fits(
             W, H, groups, policy, damping, bias, export_dtype,
-            check_storage=fp32 or export_dtype != torch.float64,
+            check_storage=fp32 or export_dtype != torch.float64, psd=psd,
         )
         with stage("guard"):
             choice, veto = _decide(baseline, alternative, guard, numerical, fits)
@@ -319,7 +337,7 @@ def build_plan(
         device, scores.audit.dtype, export_dtype, damping, guard, numerical, scores.audit,
         curves, selected.sources, choice.rechecked_ranks, choice.vetoed_ranks,
         fits.export_veto_rank, MappingProxyType(fits.comparisons), len(fits.fits),
-        fits.calls - len(fits.fits), MappingProxyType(seconds), windows, report,
+        fits.calls - len(fits.fits), MappingProxyType(seconds), windows, report, psd, scores.scores,
     )
     return TensorPlan(
         baseline.order, candidate, selected.static_losses, selected.candidate_losses,

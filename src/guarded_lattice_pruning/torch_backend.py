@@ -7,6 +7,12 @@ This example uses a stream of CPU matrices and a 1 GiB host limit.
     ranking = shared_static_order(W, result.raw, groups, policy=policy)
     curve = sweep_losses(W, result.raw, groups, ranking.order, policy=policy)
     fit = refit(W, result.raw, deleted, policy=policy, damping=result.damping)
+
+For a possibly singular stream, pass a positive shift explicitly.
+
+    moment = calibration_moment(batches, policy=policy, damping=eta)
+    result = plan(W, moment.raw, groups, budgets, policy=policy,
+                  allow_psd=True, damping=moment.damping)
 """
 
 from collections.abc import Iterable
@@ -16,7 +22,7 @@ from typing import NamedTuple
 
 import torch
 
-from ._numerical_guard import NumericalPolicy
+from ._numerical_guard import NumericalPolicy, _nonnegative
 from ._score_order import rank_scores
 from ._stage_timer import stage
 from .geometry import coordinates, validate_groups, validate_order
@@ -36,7 +42,8 @@ class TorchPolicy(NamedTuple):
     CPU execution uses the host cap and needs no GPU.
     window_batch caps the number of local matrices in a factorization batch.
     For plan only, dtype=torch.float32 requests FP32 scores and loss sweeps
-    with an FP64 reference. All other entry points still require FP64.
+    with an FP64 reference. The opt-in PSD path requires FP64 throughout
+    planning and supports explicit FP32 storage casts.
     """
 
     device: str
@@ -86,11 +93,12 @@ def _target(policy, *, planning=False):
     return torch.device(policy.device)
 
 
-def _damping(value):
-    if type(value) not in (int, float):
-        raise TypeError("damping must be a real number")
-    if not math.isfinite(value) or value < 0:
-        raise ValueError("damping must be finite and nonnegative")
+def _damping(value, *, allow_psd=False):
+    if type(allow_psd) is not bool:
+        raise TypeError("allow_psd must be a boolean")
+    _nonnegative(value, "damping")
+    if allow_psd and not value:
+        raise ValueError("allow_psd requires strictly positive damping")
     return float(value)
 
 
@@ -250,6 +258,20 @@ def calibration_moment(
         return Moment(raw, damping, audit)
 
 
+class PSDAudit(NamedTuple):
+    """Numerical screen of H₀ before damping. Scale is max |H₀[i,j]|.
+
+    Require nonnegative variances and a minimum eigenvalue of H₀ / scale
+    at least -64 * width * FP64 epsilon. Use zero for the minimum of an
+    all-zero moment. This roundoff allowance is independent of damping.
+    """
+
+    raw_scale: float
+    relative_min_eigenvalue: float
+    relative_tolerance: float
+    damping: float
+
+
 class RefitAudit(NamedTuple):
     """Worst pivot and reciprocal condition estimate across checked moments."""
 
@@ -262,6 +284,7 @@ class RefitAudit(NamedTuple):
     scaled_residual: float
     tolerance: float
     factorizations: int = 1
+    psd: PSDAudit | None = None
 
 
 class Refit(NamedTuple):
@@ -369,6 +392,39 @@ def _check_layer(W, H, bias=None):
     return symmetry
 
 
+def _check_psd(H, damping):
+    """Screen the finite symmetric raw input once, independently of the shift.
+
+    Run after preflight and before cloning or gathering H. The normalized
+    matrix and the eigensolver's copy fit the two planned square buffers.
+    Reserve backend solver scratch in MemoryPolicy as for Cholesky.
+    """
+    info = torch.finfo(H.dtype)
+    tolerance = 64 * len(H) * info.eps
+    scale, diagonal = _read(torch.stack((
+        torch.maximum(-H.amin(), H.amax()), H.diagonal().amin(),
+    )))
+    context = f"raw scale={scale}, damping={damping}"
+    if diagonal < 0:
+        raise ValueError(f"negative raw variance ({context})")
+    if 0 < scale < info.tiny or damping <= tolerance * scale or damping < info.tiny:
+        raise ValueError(f"unreliable raw scale or damping ({context})")
+    minimum = 0.0
+    if scale:
+        try:
+            spectrum = torch.linalg.eigvalsh(H / scale)
+        except RuntimeError as error:
+            error.add_note(f"raw PSD check failed ({context})")
+            raise
+        minimum, maximum = _read(torch.stack((spectrum.amin(), spectrum.amax())))
+        if not math.isfinite(minimum) or not math.isfinite(maximum) or minimum < -tolerance:
+            raise ValueError(
+                f"raw PSD check failed ({context}, relative minimum={minimum}, "
+                f"tolerance={tolerance})"
+            )
+    return PSDAudit(scale, minimum, tolerance, damping)
+
+
 @torch.inference_mode()
 def refit(
     W: torch.Tensor,
@@ -377,20 +433,30 @@ def refit(
     *,
     policy: TorchPolicy,
     damping: float = 0.0,
+    allow_psd: bool = False,
     bias: torch.Tensor | None = None,
     export_dtype: torch.dtype = torch.float64,
 ) -> Refit:
     """Refit retained coordinates of W on H + damping * I with fixed bias.
 
     Supply the raw uncentered moment H, e.g. moment.raw, and pass any
-    moment.damping explicitly. Require a symmetric, reliable SPD raw moment
-    even for empty and full deletion. Return compact weights and summed
-    losses. Bias cancels in the objective and is returned as a detached view.
+    moment.damping explicitly. By default require a reliable SPD raw moment
+    even for empty and full deletion. With allow_psd=True, require positive
+    damping and a symmetric raw moment passing the FP64 PSD screen. The
+    shifted system must still pass all solve checks. Return compact weights
+    and summed losses. The fixed bias is returned as a detached view.
     The solve and residual check use FP64. For an explicit FP32 weight export,
     recompute both losses in FP64 on the stored coefficients, even at rank zero.
     """
+    return _refit(
+        W, H, deleted, policy=policy, damping=_damping(damping, allow_psd=allow_psd),
+        bias=bias, export_dtype=export_dtype, check_psd=allow_psd,
+    )
+
+
+def _refit(W, H, deleted, *, policy, damping, bias, export_dtype, check_psd=False, psd=None):
+    """Only the planner can reuse its own raw check across fits in one call."""
     device = _target(policy)
-    damping = _damping(damping)
     outputs, d = _layer_shape(W, H, device, policy.dtype, bias)
     if export_dtype not in (torch.float64, torch.float32):
         raise ValueError("export_dtype must be FP64 or FP32")
@@ -409,21 +475,24 @@ def refit(
     tolerance = 64 * d * torch.finfo(policy.dtype).eps
     with torch.autocast(device.type, enabled=False):
         symmetry = _check_layer(W, H, bias)
+        if check_psd:
+            psd = _check_psd(H, damping)
 
         # As in the exact refit, a retained-first order makes the leading
         # Cholesky block the desired factor while checking the full system.
         order = _indices(retained + removed, device)
         matrix = H.index_select(0, order).index_select(1, order)
-        factor, pivot, rcond = _checked_factor(matrix, tolerance)
-        factorizations = 1
+        check_raw = damping > 0 and psd is None
+        if check_raw:
+            raw_factor, raw_pivot, raw_rcond = _checked_factor(matrix, tolerance)
+            del raw_factor
         if damping:
-            del factor
             matrix.diagonal().add_(damping)
             if not _read(_finite(matrix.diagonal())):
                 raise ValueError("damping overflow")
-            factor, new_pivot, new_rcond = _checked_factor(matrix, tolerance)
-            factorizations += 1
-            pivot, rcond = min(pivot, new_pivot), min(rcond, new_rcond)
+        factor, pivot, rcond = _checked_factor(matrix, tolerance)
+        if check_raw:
+            pivot, rcond = min(raw_pivot, pivot), min(raw_rcond, rcond)
 
         fitted = W.new_empty((outputs, k))
         raw_loss, optimized_loss, worst = W.new_zeros((3,)).unbind()
@@ -458,7 +527,7 @@ def refit(
         if not (0 <= raw <= optimized < math.inf):
             raise ValueError("nonfinite or invalid refit loss")
         audit = RefitAudit(device, W.dtype, plan, symmetry, pivot, rcond, error, tolerance,
-                           factorizations)
+                           1 + int(check_raw), psd)
         return Refit(retained, fitted, None if bias is None else bias.detach(),
                      raw, optimized, damping, audit)
 
@@ -773,6 +842,7 @@ def plan(
     guard: str = "two_pass",
     numerical: NumericalPolicy = NumericalPolicy(),
     damping: float = 0.0,
+    allow_psd: bool = False,
     bias: torch.Tensor | None = None,
     export_dtype: torch.dtype = torch.float64,
     profile: bool = False,
@@ -786,7 +856,11 @@ def plan(
     cases from these FP64 inputs and inspect audit.fp32. Never supply an
     upcast rounded moment as the reference. Fits always solve in FP64.
     fits[r].optimized_loss evaluates the coefficients actually exported at r.
-    A numerical comparison is evidence for this layer and policy only.
+    For rank-deficient calibration, set allow_psd=True with FP64 planning
+    and positive damping. See audit.psd for the raw spectral check. Scores,
+    proposals, curves, rechecks and export vetoes use H + damping * I.
+    The guard concerns that metric only. Inspect fits[r].raw_loss for
+    calibration error against the original teacher after any storage cast.
     Enable profile for synchronized, exclusive stage timings in seconds.
     """
     from ._torch_plan import build_plan
@@ -794,5 +868,5 @@ def plan(
     return build_plan(
         W, H, groups, budgets, policy=policy, candidate=candidate, guard=guard,
         numerical=numerical, damping=damping, bias=bias, export_dtype=export_dtype,
-        profile=profile, window_size=window_size,
+        profile=profile, window_size=window_size, allow_psd=allow_psd,
     )
