@@ -74,6 +74,7 @@ Read the [PyTorch plan, memory limits and tests](gpu/README.md) alongside each a
 - [x] **GPU-02** [Review the optional PyTorch and CUDA environment](gpu/02-profile.md) — Check artifacts and driver compatibility separately from CPU approval.
   - `test_gpu_profile.py` passed all 17 tests. Full `unittest` discovery passed all 191 tests with no skips. The [environment review](../results/gpu-02/README.md) holds both targets. CPU lacks a verified PyTorch installation and CUDA also lacks a reviewed device, driver and runtime. Standard-library checks only. No scanner, PyTorch or CUDA execution.
 - [ ] **GPU-03** [Stream calibration into a tensor moment](gpu/03-moments.md) — Accumulate valid activation rows with batched matrix products.
+  - **Blocked by the [GPU-02 review](../results/gpu-02/README.md).** All 193 standard-library tests passed with no skips, including 18 in `test_gpu_memory.py`. The 13 tests in `test_torch_moments.py` and full torch discovery await an approved PyTorch build. No CPU tensor or CUDA execution.
 - [ ] **GPU-04** [Refit one mask on the selected device](gpu/04-refit.md) — Solve the retained system and audit the reconstructed weights.
 - [ ] **GPU-05** [Batch static group sensitivity solves](gpu/05-scores.md) — Reuse one full factor and tile joint precision blocks.
 - [ ] **GPU-06** [Obtain all prefix losses in one tensor pass](gpu/06-curves.md) — Use a triangular factor and reverse cumulative energy.
