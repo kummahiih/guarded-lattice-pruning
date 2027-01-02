@@ -113,7 +113,8 @@ Read the [Ajax plan and test instructions](ajax/README.md) with the selected pro
 
 - [x] **AJAX-01** [Check the Ajax model and adapter inventory](ajax/01-inventory.md) — Validate a synthetic snapshot and identify the exact metadata needed for a real run.
   - [Generated inventory](../results/ajax-01/README.md) — All 24 tests in `test_ajax_inventory.py` and all 356 standard-library tests passed with no skips. Two text blocks and rank-two MLP and attention adapters were checked without opening weights, importing tensor frameworks or using the network. Real identities and payload hashes remain unverified.
-- [ ] **AJAX-02** [Narrow a synthetic Qwen-style gated MLP](ajax/02-gated-mlp.md) — Keep the two producer projections aligned and check a compact refit against its padded equivalent.
+- [x] **AJAX-02** [Narrow a synthetic Qwen-style gated MLP](ajax/02-gated-mlp.md) — Keep the two producer projections aligned and check a compact refit against its padded equivalent.
+  - [Desktop results](../results/ajax-02/README.md) at `3250da1` — All 10 tests in `test_ajax_mlp.py` and all 125 PyTorch tests passed on each of CPU and CUDA (RTX 4070 Ti). All 371 standard-library tests passed on the worker. No skips were reported. The 48-weight block matched the padded refit. Both devices reported a maximum absolute error of 7.22562221747 against the original teacher.
 - [ ] **AJAX-03** [Estimate Ajax workspace before allocating tensors](ajax/03-memory.md) — Check the 12 GiB desktop plan for one block and bounded model streaming.
 - [ ] **AJAX-04** [Handle rank-deficient calibration explicitly](ajax/04-damping.md) — Refit on a declared positive shift and audit both raw and regularized loss.
 - [ ] **AJAX-05** [Read one verified block with its LoRA updates](ajax/05-reader.md) — Load miniature Safetensors shards selectively and prove adapter equivalence before pruning.
