@@ -15,6 +15,7 @@ from typing import NamedTuple
 import numpy as np
 
 from ._fp64_plan import check_workspace, plan_sweeps, score_tiles
+from ._numerical_guard import NumericalPolicy
 from ._score_order import rank_scores
 from .geometry import coordinates, validate_groups
 from .reconstruction import _partition
@@ -463,3 +464,25 @@ def sweep_losses(
         W, H, groups, (order,), budgets, damping=damping,
         max_workspace_bytes=max_workspace_bytes,
     )[0]
+
+
+def plan(
+    W, H, groups, budgets=(), *, candidate="windows", window_size=8,
+    guard="two_pass", numerical=NumericalPolicy(), damping=0.0,
+    export_dtype=np.float64, max_workspace_bytes=_DEFAULT_CAP,
+):
+    """Compare a conditional window order with the static path on the full layer.
+
+    Pass candidate=None for static only or a permutation for a supplied order.
+    Budgets count deleted groups. Losses cover all ranks in FP64. Each fits[r]
+    reports losses for the actual stored weights. The audit records local
+    fallbacks, rechecks, source masks and stored residuals. Numerical gains
+    apply only to this layer, moment and damping and are not certified.
+    """
+    from ._fp64_guard import build_plan
+
+    return build_plan(
+        W, H, groups, budgets, candidate=candidate, window_size=window_size,
+        guard=guard, numerical=numerical, damping=damping,
+        export_dtype=export_dtype, max_workspace_bytes=max_workspace_bytes,
+    )

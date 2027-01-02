@@ -61,7 +61,8 @@ Each link is a self-contained assignment when read with the shared contract belo
   - [Desktop results](../results/glp-19/README.md) — Full numerical discovery passed all 15 tests in `test_fp64_refit.py` with no skips, including 180 comparisons against exact refits. All 253 standard-library tests passed with no skips at `98d9f0a`. The desktop run counts for GLP-19 development only. The [GLP-18 review](../results/glp-18/README.md) remains open.
 - [x] **GLP-20** [Share numerical factors across scores and budgets](20-fp64-curves.md) — Compute FP64 static scores and complete curves with reusable factors.
   - [Worker results](../results/glp-20/README.md) at `c39e612` — All 14 tests in `test_fp64_curves.py`, all 29 numerical tests and all 259 standard-library tests passed with no skips. The requested worker run used NumPy 2.3.5 for GLP-20 development only. The [GLP-18 review](../results/glp-18/README.md) remains open.
-- [ ] **GLP-21** [Guard a numerical window challenger](21-numerical-guard.md) — Evaluate restricted orders on the original metric and audit stored fits.
+- [x] **GLP-21** [Guard a numerical window challenger](21-numerical-guard.md) — Evaluate restricted orders on the original metric and audit stored fits.
+  - [Worker results](../results/glp-21/README.md) — All 17 tests in `test_numerical_guard.py`, all 46 numerical tests and all 276 standard-library tests passed with no skips. All 160 window orders matched the exact reference. An FP32 reversal restored the full static path. The NumPy 2.3.5 run covers development only. The [GLP-18 review](../results/glp-18/README.md) remains open.
 - [ ] **GLP-22** [Review the optional CPU model environment](22-framework-profile.md) — Extend the reviewed inventory to the offline transformer stack.
 
 ### Physical exports and pretrained evaluation
