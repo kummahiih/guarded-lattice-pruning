@@ -1,5 +1,11 @@
 # GLP-25 · Desktop MiniLM experiments
 
+## Completed SciFact desktop comparison
+
+[**Read the results for all 50 conditions**](scifact.md) · [Measurements](scifact.csv) · [Layer diagnostics](scifact-layers.csv)
+
+Static pruning at width 920 reduced the export by 12.51% and median CPU latency by 20.86%. All seven methods shared the top nDCG@10 at that width. Across the seven widths, two-pass windows averaged 0.001113 below static on nDCG@10. The paired 95% interval favored static. This development trial used a single calibration draw.
+
 ## Start with the real encoder
 
 Run from the repository root in the existing Linux BERT environment. These commands are opt-in desktop development checks. They do not clear the [framework review](../glp-22/README.md) or authorize an experiment. Use the [pinned inputs](../glp-24/README.md#input-register) only when permitted.
@@ -63,7 +69,7 @@ The first desktop attempt at `c54b157` stopped during article validation. The re
 
 At [`4002885`](https://github.com/kummahiih/guarded-lattice-pruning/commit/4002885c3d292046a5e410ded6f94bc55ba41d17) the corpus passed. Preparation then found repeated normalized claim text before it read the judgments. The error alone did not establish whether the claims were in the same split.
 
-At [`ea781b9`](https://github.com/kummahiih/guarded-lattice-pruning/commit/ea781b9ddfd1103461e11659bf029a420f5c617e) the contributor's desktop passed preparation and offline revalidation. Both checks counted six rows with formatting marks or controls and retained 5,183 distinct article texts. Two training claims matched test texts and two more repeated training texts. All 300 test IDs had distinct normalized text. The run finished fitting all six teacher blocks and reached the first condition of round one. The transcript ends before the first score, so it establishes neither a completed trial nor a timeout.
+At [`ea781b9`](https://github.com/kummahiih/guarded-lattice-pruning/commit/ea781b9ddfd1103461e11659bf029a420f5c617e) the contributor's desktop passed preparation and offline revalidation. Both checks counted six rows with formatting marks or controls and retained 5,183 distinct article texts. Two training claims matched test texts and two more repeated training texts. All 300 test IDs had distinct normalized text. The [completed development report](scifact.md) includes all six teacher blocks, all 50 conditions and five paired timing rounds.
 
 The desktop comparison differs from the [formal text checks](../glp-24/README.md#retrieval-and-split-identity) in three ways.
 
@@ -116,7 +122,7 @@ The [comparison loop](../../../src/guarded_lattice_pruning/minilm_trial.py) keep
 
 ## Verification and remaining limits
 
-The worker passed all 377 standard-library and 74 numerical tests without skips. A simulated child processed 5,611 invented rows with progress on stderr and a parseable JSON response on stdout. Tests also checked progress intervals, quiet timing-only rounds and timeout reporting. A separate import check recorded zero optional imports from the standard-library suite. [Synthetic conversion tests](../../../tests/test_scifact.py) reproduced both the four-character error and the repeated-claim error on the affected revisions. With the fixes, the tests preserved all 5,183 article IDs, all 300 test IDs, the original tokenizer inputs and all 339 test judgments. The selected calibration and validation IDs matched the receipt after duplicate filtering. With only 639 eligible training claims, preparation stopped before tokenization. One synthetic 384 × 1,536 layer matched direct held-out residuals at all seven retained widths. A test with simulated reloads checked 50 scored cases and 250 timing processes. The default framework tests stopped at GLP-22 with zero tests run. The new synthetic model checks can be run on the desktop with the following command.
+The worker passed all 380 standard-library and 74 numerical tests without skips. Three [report checks](../../../tests/test_scifact_results.py) cover the exported sizes and timing summaries, the individual layer fits and the matched comparisons. A simulated child processed 5,611 invented rows with progress on stderr and a parseable JSON response on stdout. Tests also checked progress intervals, quiet timing-only rounds and timeout reporting. A separate import check recorded zero optional imports from the standard-library suite. [Synthetic conversion tests](../../../tests/test_scifact.py) reproduced both the four-character error and the repeated-claim error on the affected revisions. With the fixes, the tests preserved all 5,183 article IDs, all 300 test IDs, the original tokenizer inputs and all 339 test judgments. The selected calibration and validation IDs matched the receipt after duplicate filtering. With only 639 eligible training claims, preparation stopped before tokenization. One synthetic 384 × 1,536 layer matched direct held-out residuals at all seven retained widths. A test with simulated reloads checked 50 scored cases and 250 timing processes. The default framework tests stopped at GLP-22 with zero tests run. The new synthetic model checks can be run on the desktop with the following command.
 
 ```sh
 GLP25_LOCAL_DEV=1 PYTHONPATH=src python3 -B -m unittest discover \
