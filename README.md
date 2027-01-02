@@ -6,7 +6,7 @@ The current Python library is an exact-arithmetic research tool. You can run a p
 
 ## Getting started
 
-Use **Python 3.10 or newer**. The library and unit tests need only the standard library, so [requirements.txt](requirements.txt) contains no packages to install. Run directly from the checkout.
+Use **Python 3.10 or newer**. The exact library and its tests use only the standard library. Run them directly from the checkout. The [optional FP64 tests](#optional-fp64-tests) use NumPy.
 
 ```sh
 git clone https://github.com/kummahiih/guarded-lattice-pruning.git
@@ -212,6 +212,17 @@ PYTHONPATH=src python3 -B -S -m unittest discover -s tests -p 'test_*.py' -v
 On Windows, set `$env:PYTHONPATH` as above and run `py -3 -B -S -m unittest discover -s tests -p 'test_*.py' -v`.
 
 The manifest tests need permission to create hard links and symbolic links in a temporary directory.
+
+### Optional FP64 tests
+
+[requirements.txt](requirements.txt) pins NumPy for standard CPython 3.12–3.14 on Linux x86-64 with glibc 2.27 or newer. PyTorch is separate. The published wheel hashes alone do not satisfy the [CPU environment review](doc/results/glp-18/README.md).
+
+With the approved virtual environment active and pip configured for its offline wheelhouse, run from the repository root.
+
+```sh
+python3 -m pip install -r requirements.txt
+PYTHONPATH=src python3 -B -m unittest discover -s tests_optional/numerical -p 'test_*.py' -v
+```
 
 ## Research and development
 
