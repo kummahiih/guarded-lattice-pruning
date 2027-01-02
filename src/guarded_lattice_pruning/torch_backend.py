@@ -1,4 +1,4 @@
-"""Optional FP64 calibration, refitting and scoring for a reviewed PyTorch environment.
+"""Optional FP64 calibration, refitting, scoring and guarded planning.
 
 This example uses a stream of CPU matrices and a 1 GiB host limit.
 
@@ -16,7 +16,9 @@ from typing import NamedTuple
 
 import torch
 
+from ._numerical_guard import NumericalPolicy
 from ._score_order import rank_scores
+from ._stage_timer import stage
 from .geometry import coordinates, validate_groups, validate_order
 from .gpu_memory import (
     MemoryPlan, MemoryPolicy, _check_integer, _check_policy, estimate_workspace,
@@ -135,6 +137,17 @@ def _finite(tensor):
     else:
         low, high = tensor.amin(), tensor.amax()
     return torch.isfinite(low) & torch.isfinite(high)
+
+
+def _read(tensor):
+    """Read a scalar check or compact summary at a stage boundary."""
+    with stage("transfers"):
+        return tensor.item() if tensor.ndim == 0 else tensor.tolist()
+
+
+def _indices(ids, device):
+    with stage("transfers"):
+        return torch.tensor(ids, device=device, dtype=torch.int64)
 
 
 @torch.inference_mode()
@@ -273,17 +286,17 @@ def _rcond(matrix, factor):
 
 def _checked_factor(matrix, tolerance):
     factor, info = torch.linalg.cholesky_ex(matrix, check_errors=False)
-    if info.item() != 0:
+    if _read(info) != 0:
         raise ValueError("the full moment must be positive definite")
     # Compare squared Cholesky pivots to the largest diagonal in raw units.
     pivot = factor.diagonal().amin().square() / matrix.diagonal().amax()
     # Cholesky commonly returns column-major storage. Reduce over its
     # contiguous orientation to avoid materializing another square copy.
     finite = _finite(factor if factor.is_contiguous() else factor.T)
-    if not (finite & torch.isfinite(pivot) & (pivot > tolerance)).item():
+    if not _read(finite & torch.isfinite(pivot) & (pivot > tolerance)):
         raise ValueError("unreliable Cholesky pivot")
     rcond = _rcond(matrix, factor)
-    relative, reciprocal = torch.stack((pivot, rcond)).tolist()
+    relative, reciprocal = _read(torch.stack((pivot, rcond)))
     # Abstain if conditioning alone may cost half the FP64 precision.
     if not math.isfinite(reciprocal) or reciprocal <= math.sqrt(torch.finfo(matrix.dtype).eps):
         raise ValueError("ill-conditioned moment")
@@ -332,9 +345,9 @@ def _layer_shape(W, H, device, dtype, bias=None):
 
 def _check_layer(W, H, bias=None):
     inputs = (W, H) if bias is None else (W, H, bias)
-    if not torch.stack([_finite(tensor) for tensor in inputs]).all().item():
+    if not _read(torch.stack([_finite(tensor) for tensor in inputs]).all()):
         raise ValueError("nonfinite layer input")
-    symmetry = (H - H.T).abs_().amax().item()
+    symmetry = _read((H - H.T).abs_().amax())
     if symmetry != 0:
         raise ValueError("moment must be symmetric")
     return symmetry
@@ -349,6 +362,7 @@ def refit(
     policy: TorchPolicy,
     damping: float = 0.0,
     bias: torch.Tensor | None = None,
+    export_dtype: torch.dtype = torch.float64,
 ) -> Refit:
     """Refit retained coordinates of W on H + damping * I with fixed bias.
 
@@ -356,17 +370,22 @@ def refit(
     moment.damping explicitly. Require a symmetric, reliable SPD raw moment
     even for empty and full deletion. Return compact weights and summed
     losses. Bias cancels in the objective and is returned as a detached view.
+    The solve and residual check use FP64. For an explicit FP32 weight export,
+    recompute both losses in FP64 on the stored coefficients, even at rank zero.
     """
     device = _target(policy)
     damping = _damping(damping)
     outputs, d = _layer_shape(W, H, device, policy.dtype, bias)
+    if export_dtype not in (torch.float64, torch.float32):
+        raise ValueError("export_dtype must be FP64 or FP32")
     retained, removed = _partition(d, deleted)
     k = len(retained)
-    # Reserve vector scratch for condition probes and per-output diagnostics.
+    # Reserve the simultaneous cast copy plus vector and diagnostic scratch.
+    cast_bytes = 4 * outputs * k if export_dtype == torch.float32 else 0
     plan = _plan(
         "refit", d, outputs, policy, device, resident_inputs=("moment", "weights"),
         budgets=(len(removed),), rhs_width=policy.rhs_width,
-        state=8 * (8 * d + 8 * min(outputs, policy.rhs_width) + 32),
+        state=cast_bytes + 8 * (8 * d + 8 * min(outputs, policy.rhs_width) + 32),
         bias_bytes=0 if bias is None else bias.numel() * bias.element_size(),
     )
     # Allow for d-term dot products in the pivot and backward-error checks.
@@ -377,14 +396,14 @@ def refit(
 
         # As in the exact refit, a retained-first order makes the leading
         # Cholesky block the desired factor while checking the full system.
-        order = torch.tensor(retained + removed, device=device, dtype=torch.int64)
+        order = _indices(retained + removed, device)
         matrix = H.index_select(0, order).index_select(1, order)
         factor, pivot, rcond = _checked_factor(matrix, tolerance)
         factorizations = 1
         if damping:
             del factor
             matrix.diagonal().add_(damping)
-            if not _finite(matrix.diagonal()).item():
+            if not _read(_finite(matrix.diagonal())):
                 raise ValueError("damping overflow")
             factor, new_pivot, new_rcond = _checked_factor(matrix, tolerance)
             factorizations += 1
@@ -402,7 +421,11 @@ def refit(
                 worst = torch.maximum(worst, error)
         del factor
 
-        if removed:
+        if export_dtype != W.dtype:
+            fitted = fitted.to(export_dtype)
+            if k and not _read(_finite(fitted)):
+                raise ValueError("nonfinite stored coefficients")
+        if removed or export_dtype != W.dtype:
             # Reuse the gathered matrix for the raw objective. Restore its
             # diagonal from H rather than subtracting a rounded shift.
             if damping:
@@ -413,7 +436,7 @@ def refit(
                 raw_loss.add_(raw)
                 optimized_loss.add_(optimized)
 
-        raw, optimized, error = torch.stack((raw_loss, optimized_loss, worst)).tolist()
+        raw, optimized, error = _read(torch.stack((raw_loss, optimized_loss, worst)))
         if not math.isfinite(error) or error > tolerance:
             raise ValueError("unreliable scaled refit residual")
         if not (0 <= raw <= optimized < math.inf):
@@ -546,7 +569,7 @@ def shared_static_order(
             scores.masked_fill_(nonzero & (scores == 0), math.nan)
         else:
             ids = coordinates(groups, range(len(groups)))
-            indices = torch.tensor(ids, device=device, dtype=torch.int64)
+            indices = _indices(ids, device)
             for start in range(0, d, tile):
                 values = _score_tile(W, factor, indices[start:start + tile], width, tolerance)
                 first = start // width
@@ -554,7 +577,7 @@ def shared_static_order(
 
         # One compact transfer. The relative band estimates roundoff in
         # solves and reductions, separate from the test comparison tolerances.
-        values = tuple(scores.tolist())
+        values = tuple(_read(scores))
         relative = 64 * max(d, outputs) * torch.finfo(policy.dtype).eps / rcond
         order, uncertain = rank_scores(values, relative)
         audit = ScoreAudit(device, W.dtype, plan, pivot, rcond, relative, uncertain, 0)
@@ -600,7 +623,7 @@ def _prefix_losses(energies, width, nonzero, tolerance):
     report[-1].copy_(drop.masked_fill(invalid, math.nan))
 
     # One compact host read for the losses and diagnostic combined.
-    values = report.tolist()
+    values = _read(report)
     worst = values.pop()
     if not math.isfinite(worst):
         raise ValueError("invalid prefix loss or energy outside FP64 range")
@@ -612,9 +635,7 @@ def _prefix_losses(energies, width, nonzero, tolerance):
 def _sweep_order(W, H, groups, order, plan):
     # Reverse only the group order. Within each group the supplied original
     # coordinate IDs stay together, even when they are noncontiguous.
-    indices = torch.tensor(
-        coordinates(groups, reversed(order)), device=W.device, dtype=torch.int64,
-    )
+    indices = _indices(coordinates(groups, reversed(order)), W.device)
     matrix = H.index_select(0, indices).index_select(1, indices)
     eps = torch.finfo(W.dtype).eps
     factor, pivot, rcond = _checked_factor(matrix, 64 * plan.inputs * eps)
@@ -684,3 +705,35 @@ def sweep_losses(
     (two with damping, including validation of H0). Release each fit after use.
     """
     return sweep_orders(W, H, groups, (order,), policy=policy)[0]
+
+
+@torch.inference_mode()
+def plan(
+    W: torch.Tensor,
+    H: torch.Tensor,
+    groups,
+    budgets: Iterable[int],
+    *,
+    policy: TorchPolicy,
+    candidate=None,
+    guard: str = "two_pass",
+    numerical: NumericalPolicy = NumericalPolicy(),
+    damping: float = 0.0,
+    bias: torch.Tensor | None = None,
+    export_dtype: torch.dtype = torch.float64,
+    profile: bool = False,
+):
+    """Guard all ranks of a supplied order, or use static scoring alone.
+
+    Pass raw H and explicit damping. Loss curves concern FP64 optimization.
+    fits[r].optimized_loss evaluates the coefficients actually exported at r.
+    A numerical comparison is evidence for this layer and policy only.
+    Enable profile for synchronized, exclusive stage timings in seconds.
+    """
+    from ._torch_plan import build_plan
+
+    return build_plan(
+        W, H, groups, budgets, policy=policy, candidate=candidate, guard=guard,
+        numerical=numerical, damping=damping, bias=bias, export_dtype=export_dtype,
+        profile=profile,
+    )

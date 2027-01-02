@@ -150,6 +150,43 @@ Ties follow original group IDs. A zero-weight column keeps its window in static 
 | Budgets | `plan` permits zero through all groups deleted. `compact_network` uses one group per hidden channel and must retain at least one channel. |
 | Exact lattice search | With more than eight groups or a zero weight column, the default planner falls back to static sensitivity. Inspect `result.fallback_reason`. Exact rational computation can be expensive even with few wide groups. |
 
+## Plan with PyTorch on CPU or CUDA
+
+Use the optional backend in a [reviewed environment](doc/results/gpu-02/README.md). This example compares one supplied order with static sensitivity at every rank and exports only the two-deletion fit.
+
+```python
+import torch
+from guarded_lattice_pruning import torch_backend as backend
+from guarded_lattice_pruning.gpu_memory import MemoryPolicy
+
+def example(device):
+    memory = MemoryPolicy(free_gpu_bytes=1 << 30, host_cap_bytes=1 << 30)
+    policy = backend.TorchPolicy(device, memory)
+    W = torch.tensor([[1, 1, 1]], device=device, dtype=torch.float64)
+    H = torch.tensor([[4, 0, 5], [0, 3, 0], [5, 0, 9]], device=device, dtype=torch.float64)
+    return backend.plan(
+        W, H, ((0,), (1,), (2,)), budgets=[2], candidate=(1, 0, 2),
+        policy=policy, numerical=backend.NumericalPolicy(), guard="two_pass",
+    )
+
+cpu = example("cpu")
+print(cpu.order, cpu.fits[2].retained, cpu.fits[2].optimized_loss)
+```
+
+On a reviewed CUDA device, run the same example with an explicit target.
+
+```python
+gpu = example("cuda:0")
+```
+
+Expect order `(0, 1, 2)`, retained column `(2,)` and loss near `38/9`. With `guard="segment"` the loss is 23. Omit `candidate` for static scoring alone. A CUDA request fails if its device is unavailable.
+
+Pass the raw moment and set `damping` explicitly. Each distinct order needs one sweep. Shared masks use the static loss. Close comparisons get two direct fits and unresolved ranks veto the challenger. `audit.numerical` records the effective relative and absolute tolerances, including the FP64 conditioning allowance. These comparisons concern calibration on this layer only.
+
+The planner releases sweep factors, then refits requested masks from the original weights in input ID order. `losses` reports the FP64 curve. With `export_dtype=torch.float32`, inspect `fits[r].optimized_loss` for the stored weights. The planner checks a competing export against a static fit in the same dtype. A reversed or unresolved gain restores the entire static path. Check `fallback_reason`, `audit.sources`, `audit.vetoed_ranks` and `audit.stored_comparisons` for the decisions. A failed baseline raises an error.
+
+Set `profile=True` to collect exclusive wall times in `audit.stage_seconds`. The breakdown separates host guard decisions, scoring, sweeps, validation, exports and transfers of indices and summaries. Stages include Python overhead. Profiling synchronizes the selected CUDA device at stage boundaries. Reserve memory for backend scratch, other resident tensors and Python containers in the [memory policy](src/guarded_lattice_pruning/gpu_memory.py).
+
 ## Match widths and score retrieval
 
 Use the [seven deletion targets](doc/10-experiments.md#matched-comparisons-and-data) to compare methods at the same physical widths. Each group size describes a separate uniform partition of the layer. The retained width must be a multiple of every group size and the alignment. Ties keep more channels.
