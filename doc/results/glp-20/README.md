@@ -36,4 +36,15 @@ The default `max_workspace_bytes` is 1 GiB. Before factorization, the [planner](
 
 All four [planning tests](../../../tests/test_fp64_plan.py) passed, covering tiling, repeated orders and budgets, invalid requests and memory limits. Full standard-library discovery passed 259 tests without skips. An independent rational LDLᵀ calculation matched direct exact refits for 110 group scores and 2,808 prefix fits across 520 curves, with damping 0 and 1/4. This checks the algebra only.
 
-The [numerical tests](../../../tests_optional/numerical/test_fp64_curves.py) compare scores to exact deletions and each prefix to the [direct FP64 evaluator](../glp-19/README.md) with relative tolerance `1e-9` and absolute tolerance `1e-11`. They also instrument factor and fit calls. NumPy execution is pending on an eligible CPU environment. These checks provide no proof or measured speedup.
+At `c39e612`, all 14 [curve tests](../../../tests_optional/numerical/test_fp64_curves.py) and all 29 numerical tests passed with no skips on the worker. The requested run used CPython 3.12.16 and the installed NumPy 2.3.5. The [requirements file](../../../requirements.txt) pins NumPy 2.6.0. These results cover GLP-20 development only. The [CPU profile review](../glp-18/README.md) remains open.
+
+Across 94 group scores and 234 prefix fits on 52 curves, all comparisons passed with relative tolerance `1e-9` and absolute tolerance `1e-11`. Group order and retained column IDs matched exactly.
+
+| Comparison | Maximum absolute error |
+|---|---:|
+| Group scores against exact deletions | 5.68e-14 |
+| Prefix losses against [direct FP64 refits](../glp-19/README.md) | 8.53e-14 |
+| Fitted coefficients against direct refits | 8.88e-16 |
+| Stored raw and optimized losses against direct refits | 7.11e-15 |
+
+Instrumentation confirmed one full Cholesky factor per static pass and one per distinct order on the well-conditioned test layer. Only requested ranks triggered reconstruction. These checks establish neither a proof nor a measured speedup.
