@@ -251,6 +251,44 @@ class WorkspaceTests(unittest.TestCase):
                 self.assertEqual(result.additional_gpu_bytes, 680 + 64 * expected)
                 self.assertEqual(result.host["losses"], 5 * 8)
 
+    def test_cpu_curve_accounts_for_grouped_losses_and_both_tile_buffers(self):
+        # Three squares, W, indices, energies and three losses take 664 bytes.
+        # Each output row needs 32 bytes each for W' and W' @ L.
+        policy = MemoryPolicy(
+            free_gpu_bytes=0, gpu_cap_bytes=0, host_workspace_bytes=5, host_cap_bytes=797,
+        )
+        options = dict(device="cpu", group_width=2)
+        plan = estimate_workspace(
+            "curve", 4, 6, policy=policy, resident_inputs=("moment", "weights"), **options,
+        )
+        self.assertTrue(plan.accepted)
+        self.assertEqual(plan.rhs_width, 2)
+        self.assertEqual(plan.total_gpu_bytes, 0)
+        self.assertEqual(plan.host_bytes, 664 + 5 + 2 * 64)
+        self.assertEqual(plan.host["energies"], 4 * 8)
+        self.assertEqual(plan.host["losses"], 3 * 8)
+        self.assertEqual(plan.host["gathered_weights"], 2 * 32)
+        self.assertEqual(plan.host["transformed"], 2 * 32)
+        cold = estimate_workspace("curve", 4, 6, policy=policy, **options)
+        self.assertEqual(cold.host, plan.host)
+        short = policy._replace(host_cap_bytes=664 + 5 + 64 - 1)
+        rejected = estimate_workspace("curve", 4, 6, policy=short, **options)
+        self.assertEqual(rejected.reasons, ("host cap exceeded by 1 byte",))
+
+    def test_cuda_curve_only_stages_indices_and_grouped_losses(self):
+        # Resident H and W use 320 bytes. Fixed workspace uses another 344.
+        policy = MemoryPolicy(free_gpu_bytes=344 + 3 * 64, host_cap_bytes=32 + 24)
+        options = dict(group_width=2, resident_inputs=("moment", "weights"))
+        plan = estimate_workspace("curve", 4, 6, policy=policy, **options)
+        self.assertTrue(plan.accepted)
+        self.assertEqual(plan.rhs_width, 3)
+        self.assertEqual(plan.total_gpu_bytes, 664 + 3 * 64)
+        self.assertEqual(plan.host_bytes, 32 + 24)
+        self.assertEqual(plan.host["losses"], plan.additional_gpu["losses"])
+        short = policy._replace(host_cap_bytes=32 + 24 - 1)
+        rejected = estimate_workspace("curve", 4, 6, policy=short, **options)
+        self.assertEqual(rejected.reasons, ("host cap exceeded by 1 byte",))
+
     def test_distinct_compact_fits_retained_or_streamed(self):
         # Three pairs and three outputs. Distinct matrices need 144, 96, 48, 0 bytes.
         limits = DESKTOP._replace(gpu_cap_bytes=1344, host_cap_bytes=192, temp_cap_bytes=288)
@@ -315,7 +353,7 @@ class WorkspaceTests(unittest.TestCase):
             dict(stage="moment", resident_inputs=("moment",)),
             dict(stage="scores", group_width=2, rhs_width=1),
             dict(stage="curve", budgets=(1,)),
-            dict(stage="moment", device="auto"), dict(stage="curve", device="cpu"),
+            dict(stage="moment", device="auto"), dict(stage="curve", device="cuda:0"),
             dict(stage="scores", device="cpu", group_width=2, rhs_width=1),
         ):
             with self.subTest(changes=changes), self.assertRaises(ValueError):

@@ -145,21 +145,22 @@ def estimate_workspace(
       group covering all inputs, rhs_width tiles the output rows of W @ L.
     * curve and refit gather one order and tile the output rows. Allow full
       square work buffers even for a small retained system. Indices are int64.
+      A curve stores one energy per input and one loss per rank, including zero.
     * refit retains distinct compact weight matrices on the device, or streams
       one at a time through host RAM to temporary disk with retention="stream".
       Disk holds all distinct raw matrices. No files are created.
 
     For stages using H and W, name "moment" and/or "weights" in resident_inputs
     if already on the device. Otherwise budget for fresh device allocations.
-    For device="cpu" (moment, scores and refit), charge inputs and working buffers
-    once to RAM without staging. Exclude these from host_workspace_bytes.
+    For device="cpu", charge inputs and working buffers once to RAM without
+    staging. Exclude these from host_workspace_bytes.
     Include any other persistent host copies or unlisted overhead in policy.
     A successful estimate does not reserve memory or guarantee allocation.
     """
     if stage not in ("moment", "scores", "curve", "refit"):
         raise ValueError("unknown optimizer stage")
-    if device not in ("cpu", "cuda") or (device == "cpu" and stage == "curve"):
-        raise ValueError("device must be 'cuda' or 'cpu' (curve requires 'cuda')")
+    if device not in ("cpu", "cuda"):
+        raise ValueError("device must be 'cuda' or 'cpu'")
     if precision not in ("fp64", "fp32"):
         raise ValueError("precision must be 'fp64' or 'fp32'")
     if retention not in ("retain", "stream"):
@@ -237,7 +238,9 @@ def estimate_workspace(
         gpu_unit = {"gathered_weights": column, "transformed": column}
         if stage == "curve":
             gpu["energies"] = column
-            gpu["losses"] = host["losses"] = (groups + 1) * size
+            gpu["losses"] = (groups + 1) * size
+            if device == "cuda":
+                host["losses"] = gpu["losses"]
         else:
             gpu_unit["solution"] = column
             total = sum(outputs * (inputs - b * group_width) * size for b in requested)
