@@ -108,7 +108,8 @@ Read the [PyTorch plan, memory limits and tests](gpu/README.md) alongside each a
 
 Read the [Ajax plan and test instructions](ajax/README.md) with the selected prompt. Start after GLP-16, GLP-17 and GPU-07, then proceed in AJAX order. There is no dependency on the MiniLM trial or the remaining GPU tasks. AJAX-01 through AJAX-05 use generated inputs. From AJAX-06 onward, completion requires results from authorized real runs. The task prompt alone does not authorize downloads or external runs.
 
-- [ ] **AJAX-01** [Check the Ajax model and adapter inventory](ajax/01-inventory.md) — Validate a synthetic snapshot and identify the exact metadata needed for a real run.
+- [x] **AJAX-01** [Check the Ajax model and adapter inventory](ajax/01-inventory.md) — Validate a synthetic snapshot and identify the exact metadata needed for a real run.
+  - [Generated inventory](../results/ajax-01/README.md) — All 24 tests in `test_ajax_inventory.py` and all 356 standard-library tests passed with no skips. Two text blocks and rank-two MLP and attention adapters were checked without opening weights, importing tensor frameworks or using the network. Real identities and payload hashes remain unverified.
 - [ ] **AJAX-02** [Narrow a synthetic Qwen-style gated MLP](ajax/02-gated-mlp.md) — Keep the two producer projections aligned and check a compact refit against its padded equivalent.
 - [ ] **AJAX-03** [Estimate Ajax workspace before allocating tensors](ajax/03-memory.md) — Check the 12 GiB desktop plan for one block and bounded model streaming.
 - [ ] **AJAX-04** [Handle rank-deficient calibration explicitly](ajax/04-damping.md) — Refit on a declared positive shift and audit both raw and regularized loss.

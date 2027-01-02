@@ -74,21 +74,19 @@ def _unique_keys(pairs):
     result = {}
     for key, value in pairs:
         if key in result:
-            raise ValueError("duplicate manifest JSON key")
+            raise ValueError("duplicate JSON key")
         result[key] = value
     return result
 
 
-def _integer(token):
-    # All numbers in the schema are nonnegative and at most 512 MiB.
-    if not re.fullmatch(r"[0-9]{1,9}", token):
+def _integer(token, max_digits=9):
+    if len(token) > max_digits or not re.fullmatch(r"[0-9]+", token):
         raise ValueError("expected a bounded unsigned integer")
     return int(token)
 
 
-def _parse_manifest(raw):
-    # Bound nesting before recursive decoding. The deepest allowed structure
-    # is the top-level object, its files array and one file object.
+def _parse_json(raw, *, max_digits=9):
+    # Bound nesting before recursive decoding, including for metadata.
     text = raw.decode("utf-8")
     depth = 0
     quoted = escaped = False
@@ -102,18 +100,18 @@ def _parse_manifest(raw):
         elif not quoted and char in "[{":
             depth += 1
             if depth > 3:
-                raise ValueError("manifest JSON nesting exceeds three levels")
+                raise ValueError("JSON nesting exceeds three levels")
         elif not quoted and char in "]}":
             depth -= 1
     return json.loads(
-        text, object_pairs_hook=_unique_keys, parse_int=_integer,
+        text, object_pairs_hook=_unique_keys, parse_int=lambda s: _integer(s, max_digits),
         parse_float=_integer, parse_constant=_integer,
     )
 
 
 def _fields(value, names):
     if not isinstance(value, dict) or value.keys() != set(names):
-        raise ValueError(f"expected exactly these manifest fields: {', '.join(names)}")
+        raise ValueError(f"expected exactly these fields: {', '.join(names)}")
 
 
 def _check_digest(value):
@@ -140,9 +138,10 @@ def _check_path(file, kind):
             raise ValueError("reserved device name in artifact path")
 
 
-def _validate_manifest(data, kind):
+def _manifest_entries(data, kind, caps):
+    """Validate identities and resource limits. Each profile must check paths before use."""
     _fields(data, ("kind", "source", "revision", "license", "license_review", "limits", "files"))
-    if kind not in ("model", "dataset") or data["kind"] != kind:
+    if data["kind"] != kind:
         raise ValueError("expected a separate manifest for the requested artifact kind")
     for key in ("source", "revision", "license", "license_review"):
         value = data[key]
@@ -157,9 +156,9 @@ def _validate_manifest(data, kind):
 
     _fields(data["limits"], ArtifactLimits._fields)
     limits = ArtifactLimits(**data["limits"])
-    for value, cap in zip(limits, _PILOT, strict=True):
+    for value, cap in zip(limits, caps, strict=True):
         if type(value) is not int or not 1 <= value <= cap:
-            raise ValueError("invalid limit or pilot cap exceeded")
+            raise ValueError("invalid limit or profile cap exceeded")
     entries = data["files"]
     if not isinstance(entries, list) or not 1 <= len(entries) <= limits.max_files:
         raise ValueError("invalid manifest file count")
@@ -168,16 +167,26 @@ def _validate_manifest(data, kind):
     for entry in entries:
         _fields(entry, ArtifactFile._fields)
         file = ArtifactFile(**entry)
-        _check_path(file, kind)
+        if not isinstance(file.path, str) or not isinstance(file.role, str):
+            raise ValueError("invalid artifact path or role")
         _check_digest(file.sha256)
         if type(file.size_bytes) is not int or not 0 <= file.size_bytes <= limits.max_file_bytes:
             raise ValueError("invalid size or per-file limit exceeded")
-        if kind == "model" and file.role != "weights" and file.size_bytes > _METADATA_BYTES:
-            raise ValueError("metadata file exceeds 16 MiB")
         files.append(file)
     if sum(file.size_bytes for file in files) > limits.max_total_bytes:
         raise ValueError("aggregate byte limit exceeded")
     return limits, tuple(sorted(files))
+
+
+def _validate_manifest(data, kind):
+    if kind not in ("model", "dataset"):
+        raise ValueError("expected a model or dataset manifest")
+    limits, files = _manifest_entries(data, kind, _PILOT)
+    for file in files:
+        _check_path(file, kind)
+        if kind == "model" and file.role != "weights" and file.size_bytes > _METADATA_BYTES:
+            raise ValueError("metadata file exceeds 16 MiB")
+    return limits, files
 
 
 def _check_type(path, *, directory=False):
@@ -239,6 +248,21 @@ def _verify_file(root, file):
         raise ValueError(f"SHA-256 mismatch: {file.path}")
 
 
+def _read_manifest(root, manifest, trusted_sha256):
+    _check_digest(trusted_sha256)
+    _check_type(root, directory=True)
+    size = _check_type(manifest)
+    if manifest.resolve(strict=True).is_relative_to(root.resolve(strict=True)):
+        raise ValueError("manifest must be outside the staging directory")
+    if size > _MANIFEST_BYTES:
+        raise ValueError("manifest exceeds 64 KiB")
+    with manifest.open("rb") as stream:
+        raw = stream.read(_MANIFEST_BYTES + 1)
+    if len(raw) != size or hashlib.sha256(raw).hexdigest() != trusted_sha256:
+        raise ValueError("manifest length or trusted SHA-256 mismatch")
+    return raw
+
+
 def verify_artifact_manifest(
     root: str | Path, manifest_path: str | Path, *, kind: str, trusted_sha256: str,
 ) -> VerifiedSnapshot:
@@ -248,21 +272,9 @@ def verify_artifact_manifest(
     exact UTF-8 manifest bytes from the corresponding review. Never derive
     this approval from the staging tree. Raise ValueError on rejection.
     """
-    _check_digest(trusted_sha256)
     root, manifest = Path(root), Path(manifest_path)
     try:
-        _check_type(root, directory=True)
-        size = _check_type(manifest)
-        if manifest.resolve(strict=True).is_relative_to(root.resolve(strict=True)):
-            raise ValueError("manifest must be outside the staging directory")
-        if size > _MANIFEST_BYTES:
-            raise ValueError("manifest exceeds 64 KiB")
-        with manifest.open("rb") as stream:
-            raw = stream.read(_MANIFEST_BYTES + 1)
-        if len(raw) != size or hashlib.sha256(raw).hexdigest() != trusted_sha256:
-            raise ValueError("manifest length or trusted SHA-256 mismatch")
-
-        data = _parse_manifest(raw)
+        data = _parse_json(_read_manifest(root, manifest, trusted_sha256))
         limits, files = _validate_manifest(data, kind)
         _check_inventory(root, files)
         for file in files:
