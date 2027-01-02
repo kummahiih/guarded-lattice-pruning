@@ -62,9 +62,9 @@ def _counts(path):
     )
 
 
-def _greedy(weights, raw, groups, damping):
+def _greedy(weights, raw, groups, damping, first):
     # Refit against the original teacher, then rerank every surviving coordinate.
-    deleted = []
+    deleted = [first]
     while len(deleted) < len(groups):
         fit = backend.refit(weights, raw, deleted, damping=damping)
         live = fit.retained
@@ -75,6 +75,29 @@ def _greedy(weights, raw, groups, damping):
     return tuple(deleted)
 
 
+def _raw_fits(W, H, groups, static, candidate, ranks, eta):
+    # Even a permutation of the same solve can change a last bit before
+    # casting. Fit common ranks in one static sweep and only the rest in
+    # the candidate sweep, preserving regressions at every distinct mask.
+    ends = _prefix_maxima(candidate, static)
+    fits, residuals = {}, {}
+    for order, requested in (
+        (static, tuple(r for r in ranks if ends[r] == r)),
+        (candidate, tuple(r for r in ranks if ends[r] != r)),
+    ):
+        if requested:
+            curve = backend.sweep_losses(W, H, groups, order, requested, damping=eta)
+            for rank in requested:
+                fits[rank], residuals[rank] = _store(curve.fits[rank], W, H, np.float32)
+            del curve
+    return fits, residuals
+
+
+def site_fits(weights, calibration, validation, plan: TrialPlan, arm: str) -> dict[int, SiteFit]:
+    """Fit every distinct retained width of one arm in a shared layer pass."""
+    return _site_fits(weights, calibration, validation, plan, arm, plan.budgets.deleted_groups(1))
+
+
 def site_fit(weights, calibration, validation, plan: TrialPlan, arm: str, width: int) -> SiteFit:
     """Choose one export by retained width. Both moments are unshifted means.
 
@@ -82,9 +105,14 @@ def site_fit(weights, calibration, validation, plan: TrialPlan, arm: str, width:
     Raw arms never replace a regression with a guarded or static result.
     """
     d = plan.budgets.original_width
-    ranks = plan.budgets.deleted_groups(1)
-    if type(width) is not int or d - width not in ranks:
+    if type(width) is not int or d - width not in plan.budgets.deleted_groups(1):
         raise ValueError("unplanned retained width")
+    return _site_fits(weights, calibration, validation, plan, arm, (d - width,))[width]
+
+
+def _site_fits(weights, calibration, validation, plan, arm, requested):
+    d = plan.budgets.original_width
+    ranks = plan.budgets.deleted_groups(1)
     if arm == "greedy":
         if d > 64:
             raise ValueError("recomputed greedy is limited to 64 fixture channels")
@@ -95,7 +123,6 @@ def site_fit(weights, calibration, validation, plan: TrialPlan, arm: str, width:
     if len(H) != d or calibration is validation or np.shares_memory(H, V):
         raise ValueError("expected separate calibration and validation moments of planned width")
     groups = tuple((i,) for i in range(d))
-    rank = d - width
     family, _, guard = arm.partition("_")
     size = plan.window_size
     if type(size) is not int or not 1 <= size <= 8:
@@ -107,11 +134,11 @@ def site_fit(weights, calibration, validation, plan: TrialPlan, arm: str, width:
         H, _ = backend._symmetric(H, 64 * d * backend._EPS)
 
     candidate, windows = None, ()
-    if family == "greedy":
-        candidate = _greedy(W, H, groups, eta)
-    elif arm == "windows" or family == "reversal":
+    if arm in ("windows", "greedy") or family == "reversal":
         scores = backend.shared_static_order(W, H, groups, damping=eta)
-        if family == "reversal":
+        if arm == "greedy":
+            candidate = _greedy(W, H, groups, eta, scores.order[0])
+        elif family == "reversal":
             candidate = tuple(j for i in range(0, d, size)
                               for j in reversed(scores.order[i:i + size]))
         else:
@@ -120,10 +147,6 @@ def site_fit(weights, calibration, validation, plan: TrialPlan, arm: str, width:
                     W, H, groups, scores.order, size, scores.audit.relative_tolerance, eta,
                 )
             candidate = tuple(j for window in windows for j in window.order)
-        # Common boundaries must use the identical stored static fit. Even a
-        # permutation of the same solve can change a last bit before casting.
-        if not guard and set(candidate[:rank]) == set(scores.order[:rank]):
-            candidate = scores.order
     elif family == "windows":
         candidate = "windows"
 
@@ -133,15 +156,16 @@ def site_fit(weights, calibration, validation, plan: TrialPlan, arm: str, width:
             guard=guard or "two_pass", numerical=backend.NumericalPolicy(1e-9, 1e-11),
             export_dtype=np.float32,
         )
-        fit, residual = path.fits[rank], path.audit.stored_residuals[rank]
+        fits, residuals = path.fits, path.audit.stored_residuals
         fallback, veto = path.fallback_reason, path.audit.export_veto_rank
         counts, rechecked, windows = _counts(path), path.audit.rechecked_ranks, path.audit.windows
     else:
-        curve = backend.sweep_losses(W, H, groups, candidate, (rank,), damping=eta)
-        fit, residual = _store(curve.fits[rank], W, H, np.float32)
+        fits, residuals = _raw_fits(W, H, groups, scores.order, candidate, requested, eta)
         fallback, veto, counts, rechecked = None, None, None, ()
 
     # Never use held-out rows for ranking, refitting or deciding fallback.
+    reasons = tuple((i, w.fallback_reason) for i, w in enumerate(windows) if w.fallback_reason)
+    results = {}
     with backend._checked_arithmetic():
         V = backend._finite(V.astype(np.float64, copy=False), "validation moment")
         if np.any(V):
@@ -150,10 +174,15 @@ def site_fit(weights, calibration, validation, plan: TrialPlan, arm: str, width:
             spectrum = backend._finite(np.linalg.eigvalsh(V), "validation spectrum")
             if spectrum[0] < -tol * spectrum[-1]:
                 raise ValueError("indefinite validation moment")
-        difference = W.copy()
-        difference[:, fit.retained] -= fit.weights
-        validation_loss, _ = backend._objectives(difference, V, 0.)
-    reasons = tuple((i, w.fallback_reason) for i, w in enumerate(windows) if w.fallback_reason)
-    fit.weights.flags.writeable = False
-    return SiteFit(fit.retained, fit.weights, fit.raw_loss, validation_loss, fit.optimized_loss,
-                   fallback, veto, counts, fit.audit, residual, rechecked, reasons)
+        difference = np.empty_like(W)
+        for rank in requested:
+            fit = fits[rank]
+            difference[:] = W
+            difference[:, fit.retained] -= fit.weights
+            validation_loss, _ = backend._objectives(difference, V, 0.)
+            fit.weights.flags.writeable = False
+            results[d - rank] = SiteFit(
+                fit.retained, fit.weights, fit.raw_loss, validation_loss, fit.optimized_loss,
+                fallback, veto, counts, fit.audit, residuals[rank], rechecked, reasons,
+            )
+    return results

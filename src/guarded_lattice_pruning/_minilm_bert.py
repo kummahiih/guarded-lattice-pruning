@@ -37,9 +37,6 @@ def _moment(model, index, examples, length):
 
 def prepare_bert(teacher, plan, case, calibration, validation):
     """Build one stock model using the actual cast-audited columns at every site."""
-    import torch
-    from transformers import BertConfig, BertModel
-
     sizes = _dimensions(teacher)
     length = plan.measurement.sequence_length
     if (sizes["intermediate_size"] != plan.budgets.original_width
@@ -50,25 +47,34 @@ def prepare_bert(teacher, plan, case, calibration, validation):
             raise ValueError("wrong original width")
         return teacher, ()
 
-    # Rebind entries in a shallow state dictionary. Later sites always see
-    # the original teacher, including when a previous site fell back.
-    state = teacher.state_dict()
     fits = []
-    for i in range(sizes["num_hidden_layers"]):
-        prefix = f"encoder.layer.{i}."
-        key = prefix + "output.dense.weight"
-        fit = site_fit(state[key].numpy(), _moment(teacher, i, calibration, length),
+    for i, layer in enumerate(teacher.encoder.layer):
+        fit = site_fit(layer.output.dense.weight.detach().numpy(),
+                       _moment(teacher, i, calibration, length),
                        _moment(teacher, i, validation, length), plan, case.arm, case.width)
         fits.append(fit)
+    return assemble_bert(teacher, fits, case.width), tuple(fits)
+
+
+def assemble_bert(teacher, fits, width):
+    """Apply previously audited fits without touching the teacher."""
+    import torch
+    from transformers import BertConfig, BertModel
+
+    sizes = _dimensions(teacher)
+    ids = retained_ids(tuple(f.retained for f in fits), blocks=sizes["num_hidden_layers"],
+                       width=sizes["intermediate_size"])
+    if len(ids[0]) != width:
+        raise ValueError("stored fits disagree with requested width")
+    state = teacher.state_dict()
+    for i, fit in enumerate(fits):
+        prefix = f"encoder.layer.{i}."
         for field in ("weight", "bias"):
             producer = prefix + "intermediate.dense." + field
             state[producer] = state[producer][list(fit.retained)]
-        state[key] = torch.from_numpy(np.copy(fit.weights))
-
-    retained_ids(tuple(f.retained for f in fits), blocks=sizes["num_hidden_layers"],
-                 width=sizes["intermediate_size"])
-    sizes["intermediate_size"] = case.width
+        state[prefix + "output.dense.weight"] = torch.from_numpy(np.copy(fit.weights))
+    sizes["intermediate_size"] = width
     with torch.random.fork_rng(devices=[]):
         compact = BertModel(BertConfig(**sizes, attn_implementation="eager"))
     compact.load_state_dict(state, strict=True)
-    return compact.eval(), tuple(fits)
+    return compact.eval()

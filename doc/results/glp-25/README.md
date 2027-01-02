@@ -1,4 +1,39 @@
-# GLP-25 · Offline rehearsal
+# GLP-25 · Desktop MiniLM experiments
+
+## Start with the real encoder
+
+Run from the repository root in the existing Linux BERT environment. These commands are opt-in desktop development checks. They do not clear the [framework review](../glp-22/README.md) or authorize an experiment. Use the [pinned inputs](../glp-24/README.md#input-register) only when permitted.
+
+```sh
+source "$HOME/.venvs/glp23/bin/activate"
+git log -1 --oneline
+python3 -IB tools/prepare_minilm.py
+python3 -IB tools/run_minilm_trial.py --desktop
+```
+
+[Preparation](../../../tools/prepare_minilm.py) requests only the pinned MiniLM config, vocabulary and single Safetensors file, about 91 MB. It uses public HTTPS without login. It compares source files with the registry identities, sanitizes the config and verifies the tensor layout, offsets and position buffer. Repeating the command checks the local copy. It refuses to overwrite a changed snapshot.
+
+The [offline run](../../../tools/run_minilm_trial.py) uses a clean Linux child process and requires `libseccomp.so.2` to restrict network access. The smoke test uses eight built-in calibration sentences and two validation sentences. It narrows all six FFNs from 1,536 to 768 by static sensitivity and FP64 refitting. Expect two strict stock reloads, 22,713,216 and 19,169,664 parameters, agreement with each in-memory export and a final `PASS smoke`. This checks mechanics only.
+
+## Run the SciFact comparison
+
+Only run this section if you have permission to use the corpus, claims and judgments described in the [input register](../glp-24/README.md#input-register). Keep the Parquet reader in a separate preparation environment. These commands leave the GLP-23 environment active for inference.
+
+```sh
+python3 -m venv "$HOME/.venvs/glp25-data"
+prep="$HOME/.venvs/glp25-data/bin/python"
+"$prep" -m pip install --only-binary=:all: pyarrow==27.0.0 numpy==2.6.0
+"$prep" -IB tools/prepare_minilm.py --scifact
+python3 -IB tools/run_minilm_trial.py --desktop --scifact
+```
+
+Preparation verifies the published SHA-256 values for the [corpus](https://huggingface.co/datasets/BeIR/scifact/blob/main/corpus/corpus-00000-of-00001.parquet) and [claims](https://huggingface.co/datasets/BeIR/scifact/blob/main/queries/queries-00000-of-00001.parquet) before conversion. It records local hashes for the [two judgment files](https://huggingface.co/datasets/BeIR/scifact-qrels/tree/2938d17dc3b09882fdb8c12bbbe2e2dc0e75a029). The receipts and split hashes detect local drift. They do not provide independent provenance. The runner rechecks all staged files before loading weights.
+
+Allow time for 50 conditions and five randomized timing rounds on one CPU thread. The first round scores 300 test queries against 5,183 articles once per condition. Later rounds time only the first validation example. The runner checks reload parity on all validation embeddings in the first round and on the timed example thereafter. It discards temporary exports, keeps all input records private and prints the path of a timestamped aggregate JSON report under `~/.local/share/guarded-lattice-pruning/glp25`. Only share that report and the revision. An interrupted or failed report has `complete` set to false. The timeout is 900 seconds per stock process and 24 hours overall.
+
+The [experiment](../../../src/guarded_lattice_pruning/_minilm_experiment.py) shares the teacher moments and fits all seven widths of an arm together. Each preparation time charges the whole shared calibration and arm planning pass plus that export's assembly and serialization. Preparation RSS is the running process high-water mark. Inference RSS covers the fresh process including scoring when applicable. Counts of wins and fallbacks describe the all-rank path for each layer, shared across widths. Avoid summing them across repeated widths.
+
+## Earlier synthetic rehearsal
 
 **All three desktop tests passed twice** at [`2877c0c`](https://github.com/kummahiih/guarded-lattice-pruning/commit/2877c0c30060f75f768c7d6a8005970837886240). The contributor reported no skips and nine successful offline reloads per run. The two suite durations, 18.242 s and 18.254 s, include setup, serialization and subprocess launches. They cannot establish inference speed.
 
@@ -39,6 +74,13 @@ PYTHONPATH=src python3 -B -m unittest discover -s tests_optional/numerical -p 't
 
 The [comparison loop](../../../src/guarded_lattice_pruning/minilm_trial.py) keeps final inputs away from fitting and stops on a failed reload. Numerical tests exercise the guard on a stored FP32 reversal at rank five, check all eight reduced orders against direct validation residuals, and preserve a raw regression. Retrieval tests use invented scores and paired query resampling. Timing and coverage tests use artificial traces, including incomplete reports and regressions.
 
-## Outstanding experiment
+## Verification and remaining limits
 
-The [frozen protocol](../glp-24/README.md) still requires reviewed inputs, a reviewed execution environment and authorization for the specific experiment. The production loader, isolated timing runs and measured report remain outstanding. All seven full-size widths are unmeasured. There are no pretrained quality, memory or speed results, and GLP-25 remains open.
+For the new commands the worker passed all 368 standard-library and 72 numerical tests without skips. A separate import check recorded zero optional imports from the standard-library suite. One synthetic 384 × 1,536 layer matched direct held-out residuals at all seven retained widths. A test with simulated reloads checked 50 scored cases and 250 timing processes. The default framework tests stopped at GLP-22 with zero tests run. The new synthetic model checks can be run on the desktop with the following command.
+
+```sh
+GLP25_LOCAL_DEV=1 PYTHONPATH=src python3 -B -m unittest discover \
+  -s tests_optional/models -p 'test_minilm*.py' -v
+```
+
+The worker did not acquire the real weights or SciFact data, convert the real Parquet files or run pretrained inference. The desktop path exercises the comparison without formal acceptance. The [frozen protocol](../glp-24/README.md) still requires independently reviewed inputs, a reviewed execution environment, specific authorization, externally enforced resource limits and a measured report. GLP-25 remains open.

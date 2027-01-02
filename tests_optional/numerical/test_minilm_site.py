@@ -1,10 +1,12 @@
 """GLP-25 fixture comparisons on teacher moments, without a model framework."""
 
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
-from guarded_lattice_pruning._minilm_site import site_fit
+from guarded_lattice_pruning import numpy_backend as backend
+from guarded_lattice_pruning._minilm_site import site_fit, site_fits
 from guarded_lattice_pruning.evaluation import matched_budgets
 from guarded_lattice_pruning.minilm_preflight import trial_plan
 
@@ -14,6 +16,30 @@ def _plan(d, size=7):
 
 
 class SiteTests(unittest.TestCase):
+    def test_batch_matches_single_widths_with_one_sweep_per_order(self):
+        rng = np.random.default_rng(25)
+        W = rng.normal(size=(3, 10)).astype(np.float32)
+        train, held = rng.normal(size=(17, 10)), rng.normal(size=(6, 10))
+        plan = _plan(10)
+        args = W, train.T @ train / len(train), held.T @ held / len(held), plan
+        widths = tuple(row.retained_width for row in plan.budgets.rows)
+        for arm in plan.arms + ("greedy",):
+            with self.subTest(arm=arm):
+                with patch.object(backend, "sweep_losses", wraps=backend.sweep_losses) as sweeps:
+                    fits = site_fits(*args, arm)
+                self.assertEqual(tuple(fits), widths)
+                self.assertLessEqual(sweeps.call_count, 2)
+                if arm == "reversal":
+                    # Rank seven is a common mask. Only the baseline fits it.
+                    self.assertEqual(sweeps.call_args_list[0].args[4], (7,))
+                    self.assertNotIn(7, sweeps.call_args_list[1].args[4])
+                for width, fit in fits.items():
+                    single = site_fit(*args, arm, width)
+                    self.assertEqual(fit.retained, single.retained)
+                    np.testing.assert_array_equal(fit.weights, single.weights)
+                    self.assertFalse(fit.weights.flags.writeable)
+                    self.assertEqual(fit[2:], single[2:])
+
     def test_raw_regressions_and_reachable_wins_on_a(self):
         plan = _plan(3)
         args = [[1, 1, 1]], [[4, 0, 5], [0, 3, 0], [5, 0, 9]], np.eye(3), plan
