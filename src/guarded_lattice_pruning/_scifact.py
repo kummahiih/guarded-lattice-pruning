@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import re
 
-from ._minilm_data import _lines
+from ._minilm_data import DesktopTextAudit, _claim_ids, _lines, _records
 from .minilm_preflight import DATA, QRELS
 from .minilm_trial import Inputs
 
@@ -83,25 +83,23 @@ def prepare_scifact(root: Path, download) -> dict[str, str]:
 
 
 def read_scifact(root: Path, tokenize) -> Inputs:
-    """Tokenize the four GLP-24 splits after check_splits on immutable inputs."""
+    """Rebuild the verified desktop draw and tokenize the original strings."""
     data, qrels = root / "data", root / "qrels"
-
-    def read(name, count):
-        rows = map(json.loads, _lines(data / name, count, 64 << 10))
-        return {row["id"]: row["text"] for row in rows}
-
-    claims = read("queries.jsonl", 1109)
-    corpus = read("corpus.jsonl", 5183)
+    audit = DesktopTextAudit()
+    claims = {}
+    hashes = _records(data / "queries.jsonl", 1109, {}, desktop=audit, originals=claims)
+    rows = map(json.loads, _lines(data / "corpus.jsonl", 5183, 64 << 10))
+    corpus = {row["id"]: row["text"] for row in rows}
     train = {line.partition("\t")[0] for line in _lines(qrels / "train.tsv", 919, 512)}
-    ordered = sorted(train, key=lambda key: sha256(f"2401:{key}".encode()).digest())
     judgments = defaultdict(list)
     for line in _lines(qrels / "test.tsv", 339, 512):
         query, doc, grade = line.split("\t")
         judgments[query].append((doc, int(grade)))
+    calibration, validation, queries = _claim_ids(train, judgments, hashes, desktop=audit)
 
     def encode(ids, records):
         return {key: tuple(tokenize(records[key])) for key in ids}
 
-    return Inputs(encode(ordered[:512], claims), encode(ordered[512:640], claims),
-                  encode(sorted(judgments), claims), encode(sorted(corpus), corpus),
+    return Inputs(encode(calibration, claims), encode(validation, claims),
+                  encode(queries, claims), encode(sorted(corpus), corpus),
                   {q: tuple(pairs) for q, pairs in judgments.items()})

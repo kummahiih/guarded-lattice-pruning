@@ -35,9 +35,12 @@ _FORMATTING = str.maketrans("", "", "\u0082\u0094\u0096\u200e"
 class DesktopTextAudit:
     formatting_rows: int = 0
     repeated_articles: int = 0
+    train_test_matches: int = 0
+    repeated_train_claims: int = 0
+    repeated_test_claims: int = 0
 
 
-def _records(path, count, seen, *, desktop=None):
+def _records(path, count, seen, *, desktop=None, originals=None):
     records = {}
     unsupported = set()
     for line in _lines(path, count, 64 << 10):
@@ -63,12 +66,16 @@ def _records(path, count, seen, *, desktop=None):
             continue
         digest = sha256(canonical.encode()).hexdigest()
         if digest in seen:
-            # Repeated candidates stay distinct. Claims may never overlap.
-            if desktop is None or path.name != "corpus.jsonl" or seen[digest] != path.name:
+            # Only the judgments can distinguish train claims from test claims.
+            # Keep their IDs until then. Article–claim matches always fail.
+            if desktop is None or seen[digest] != path.name:
                 raise ValueError(f"{path.name}: overlapping normalized retrieval text with {seen[digest]}")
-            desktop.repeated_articles += 1
+            if path.name == "corpus.jsonl":
+                desktop.repeated_articles += 1
         seen[digest] = path.name
         records[key] = digest
+        if originals is not None:
+            originals[key] = row["text"]
     if unsupported:
         codes = ", ".join(f"U+{value:04X}" for value in sorted(unsupported))
         raise ValueError(f"{path.name}: unsupported retrieval characters {codes}")
@@ -86,6 +93,28 @@ def _judgments(path, count, claims, corpus):
             raise ValueError("unknown or duplicate qrels pair")
         pairs.add((query, doc))
     return {query for query, _ in pairs}, len(pairs)
+
+
+def _claim_ids(train, test, claims, *, desktop, fixture=False):
+    """Reserve every test ID and select disjoint train texts in the frozen order."""
+    ordered = sorted(train, key=lambda key: sha256(f"2401:{key}".encode()).digest())
+    cutoff, end = (1, 2) if fixture else (512, 640)
+    if desktop is not None:
+        held = {claims[key] for key in test}
+        desktop.repeated_test_claims = len(test) - len(held)
+        selected = {}
+        for key in ordered:
+            digest = claims[key]
+            if digest in held:
+                desktop.train_test_matches += 1
+            elif digest in selected:
+                desktop.repeated_train_claims += 1
+            else:
+                selected[digest] = key
+        ordered = list(selected.values())
+        if len(ordered) < end:
+            raise ValueError(f"only {len(ordered)} distinct train claims outside test, need {end}")
+    return ordered[:cutoff], ordered[cutoff:end], sorted(test)
 
 
 def _split(name, ids, records):
@@ -118,11 +147,10 @@ def check_splits(data_root: Path, data: VerifiedSnapshot, qrels_root: Path,
     if not fixture and actual != (5183, 1109, 809, 919, 300, 339):
         raise ValueError("unexpected SciFact counts")
 
-    ordered = sorted(train, key=lambda key: sha256(f"2401:{key}".encode()).digest())
-    cutoff, end = (1, 2) if fixture else (512, 640)
+    calibration, validation, queries = _claim_ids(train, test, claims, desktop=desktop, fixture=fixture)
     return (
-        _split("calibration", ordered[:cutoff], claims),
-        _split("validation", ordered[cutoff:end], claims),
-        _split("queries", sorted(test), claims),
+        _split("calibration", calibration, claims),
+        _split("validation", validation, claims),
+        _split("queries", queries, claims),
         _split("corpus", sorted(corpus), corpus),
     )

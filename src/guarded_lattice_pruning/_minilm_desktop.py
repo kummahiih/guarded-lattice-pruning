@@ -79,6 +79,10 @@ def _show_counts(audit):
     print(f"SciFact checked: {audit['formatting_rows']} rows with formatting marks or controls, "
           f"{audit['repeated_articles']} repeated article texts, all 5183 document IDs retained",
           flush=True)
+    print(f"SciFact claims: excluded {audit['train_test_matches']} train matches to test and "
+          f"{audit['repeated_train_claims']} other repeated train claims. "
+          f"Kept all 300 test IDs including {audit['repeated_test_claims']} repeated texts.",
+          flush=True)
 
 
 def record(root, sources, *, dataset):
@@ -98,7 +102,11 @@ def verify(root, *, dataset):
         raise ValueError("missing or invalid receipt, run tools/prepare_minilm.py first")
     receipt = json.loads(path.read_bytes())
     splits, audit = _inspect(root, receipt["pins"], receipt["source_sha256"], dataset)
-    if receipt["splits"] != splits or receipt.get("text_audit", audit) != audit:
+    stored = receipt.get("text_audit", audit)
+    if dataset and isinstance(stored, dict) and stored.keys() == {"formatting_rows", "repeated_articles"}:
+        # Older successful checks rejected all duplicate claims.
+        stored = asdict(DesktopTextAudit(**stored))
+    if receipt["splits"] != splits or stored != audit:
         raise ValueError("SciFact split identities or text counts changed")
     if dataset:
         # Older receipts predate the aggregate counters. Always use rechecked data.

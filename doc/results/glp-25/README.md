@@ -49,12 +49,15 @@ The [experiment](../../../src/guarded_lattice_pruning/_minilm_experiment.py) sha
 
 The first desktop attempt at `c54b157` stopped during article validation. The retry at [`8f706d3`](https://github.com/kummahiih/guarded-lattice-pruning/commit/8f706d3bdcc7b25269e63b233854e30791a2c37c) identified three C1 controls (`U+0082`, `U+0094`, `U+0096`) and a left-to-right mark (`U+200E`) in the pinned corpus. Both attempts stopped before claim validation and scoring.
 
-Desktop preparation now checks the pinned conversion with these two exceptions to the [formal text checks](../glp-24/README.md#retrieval-and-split-identity).
+At [`4002885`](https://github.com/kummahiih/guarded-lattice-pruning/commit/4002885c3d292046a5e410ded6f94bc55ba41d17) the corpus passed. Preparation then found repeated normalized claim text before it read the judgments. The error alone does not establish whether the claims were in the same split. The desktop retry is pending. No retrieval score is available yet.
+
+The desktop comparison differs from the [formal text checks](../glp-24/README.md#retrieval-and-split-identity) in three ways.
 
 - Ignore the four reported characters, soft hyphens, zero-width spaces, joiners and non-joiners, word joiners and byte order marks only when comparing normalized text. The tokenizer still receives the original converted strings. Other nonprintable characters remaining after whitespace normalization trigger an error that lists up to 16 distinct Unicode codes.
-- Count repeated article texts while retaining every candidate ID and every judgment. Articles are reserved for retrieval. Repeated claims, claim–article matches and duplicate IDs still stop preparation.
+- Count repeated article texts while retaining every candidate ID and every judgment. Articles are reserved for retrieval. Claim–article matches and duplicate IDs still stop preparation.
+- Reserve the normalized texts of all 300 test IDs. Visit the 809 training IDs in the original seeded order. Skip any text matching a test claim and keep only the first training ID for each remaining text. Take 512 eligible claims as calibration candidates and the next 128 for validation. Stop if fewer than 640 qualify. The calibration token limit still applies.
 
-The `SciFact checked` line, local receipt and aggregate report give the number of rows containing these marks or controls and the number of additional copies of article texts. The real-data retry is pending. The formal GLP-24 preflight still rejects repeated articles and unsupported formatting.
+The console, local receipt and aggregate report give counts for affected rows, repeated articles, excluded training IDs by reason and repeated test texts. Scoring and resampling use each test ID with its own judgments. Identical texts can therefore contribute more than once and may be statistically dependent. Formal GLP-24 preflight still rejects duplicate texts.
 
 ## Earlier synthetic rehearsal
 
@@ -99,7 +102,7 @@ The [comparison loop](../../../src/guarded_lattice_pruning/minilm_trial.py) keep
 
 ## Verification and remaining limits
 
-After the SciFact changes the worker passed all 373 standard-library and 73 numerical tests without skips. A separate import check recorded zero optional imports from the standard-library suite. [Synthetic conversion tests](../../../tests/test_scifact.py) reproduced the four-code error on the previous revision. With the fix, they preserved all 5,183 article IDs, the original tokenizer inputs and the test judgments. They also rejected disguised claim overlaps and unsupported control characters. One synthetic 384 × 1,536 layer matched direct held-out residuals at all seven retained widths. A test with simulated reloads checked 50 scored cases and 250 timing processes. The default framework tests stopped at GLP-22 with zero tests run. The new synthetic model checks can be run on the desktop with the following command.
+After the SciFact changes the worker passed all 375 standard-library and 73 numerical tests without skips. A separate import check recorded zero optional imports from the standard-library suite. [Synthetic conversion tests](../../../tests/test_scifact.py) reproduced both the four-character error and the repeated-claim error on the affected revisions. With the fixes, the tests preserved all 5,183 article IDs, all 300 test IDs, the original tokenizer inputs and all 339 test judgments. The selected calibration and validation IDs matched the receipt after duplicate filtering. With only 639 eligible training claims, preparation stopped before tokenization. One synthetic 384 × 1,536 layer matched direct held-out residuals at all seven retained widths. A test with simulated reloads checked 50 scored cases and 250 timing processes. The default framework tests stopped at GLP-22 with zero tests run. The new synthetic model checks can be run on the desktop with the following command.
 
 ```sh
 GLP25_LOCAL_DEV=1 PYTHONPATH=src python3 -B -m unittest discover \
