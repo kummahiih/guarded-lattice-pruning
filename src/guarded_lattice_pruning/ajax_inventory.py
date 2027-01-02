@@ -1,7 +1,7 @@
 """Read-only Ajax metadata inspection for generated, immutable staging trees.
 
 A pinned manifest binds the four JSON documents and declares the expected
-payloads. Only a future reader can authenticate those bytes and their layout.
+payloads. Use verify_ajax_shards to authenticate their bytes and layout.
 """
 
 from fractions import Fraction
@@ -61,7 +61,7 @@ class TextBlock(NamedTuple):
 
 
 class AjaxInventory(NamedTuple):
-    """Structural evidence only. File hashes for weights are declarations."""
+    """Check holds to distinguish metadata inspection from verified shards."""
 
     source: str
     revision: str
@@ -203,6 +203,11 @@ def _tensors(descriptions, index, files, layers, hidden):
 
 
 def _adapters(config, manifest, tensors):
+    if not isinstance(config, dict):
+        raise ValueError("expected an adapter configuration")
+    config = config.copy()
+    ranks = config.pop("rank_pattern", {})
+    alphas = config.pop("alpha_pattern", {})
     _fields(config, ("peft_type", "base_model_name_or_path", "revision", "r",
                      "lora_alpha", "target_modules", "fan_in_fan_out"))
     if config["peft_type"] != "LORA" or config["fan_in_fan_out"] is not False:
@@ -210,15 +215,22 @@ def _adapters(config, manifest, tensors):
     if (config["base_model_name_or_path"], config["revision"]) != (
             manifest["source"], manifest["revision"]):
         raise ValueError("adapter base identity mismatch")
-    rank = _positive(config["r"], 1024)
-    alpha = _positive(config["lora_alpha"], 65536)
+    default_rank = _positive(config["r"], 1024)
+    default_alpha = _positive(config["lora_alpha"], 65536)
     targets = config["target_modules"]
     if (not isinstance(targets, list) or not 1 <= len(targets) <= 1024
             or not all(isinstance(t, str) for t in targets) or len(set(targets)) != len(targets)):
         raise ValueError("expected distinct, explicit adapter targets")
+    # Accept only exact module keys. Never interpret a pattern as a regex
+    # or suffix that could silently affect another projection.
+    for overrides in (ranks, alphas):
+        if not isinstance(overrides, dict) or overrides.keys() - set(targets):
+            raise ValueError("LoRA overrides must name explicit targets")
     factors = {n: t for n, t in tensors.items() if t.component == "adapter"}
     updates = []
     for module in sorted(targets):
+        rank = _positive(ranks.get(module, default_rank), 1024)
+        alpha = _positive(alphas.get(module, default_alpha), 65536)
         target = tensors.get(module + ".weight")
         if (target is None or target.component == "adapter" or len(target.shape) != 2
                 or module == "model.language_model.embed_tokens"):
