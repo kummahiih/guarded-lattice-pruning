@@ -103,6 +103,13 @@ def _check_integer(name, value, minimum):
         raise ValueError(f"{name} must be at least {minimum}")
 
 
+def _check_policy(policy):
+    if not isinstance(policy, MemoryPolicy):
+        raise TypeError("policy must be a MemoryPolicy")
+    for name, value in policy._asdict().items():
+        _check_integer(name, value, 0)
+
+
 def _fit_width(width, limit, fixed, per_unit):
     """Bound a tile by one memory pool, allowing for fixed costs alone to fail."""
     available = limit - sum(fixed.values())
@@ -127,11 +134,13 @@ def estimate_workspace(
     resident_inputs: Iterable[str] = (),
     budgets: Iterable[int] = (),
     retention: str = "retain",
+    device: str = "cuda",
 ) -> MemoryPlan:
     """Choose the largest legal tile up to the requested width for one layer.
 
     * moment stages a host chunk in the target precision with a byte mask.
       The device selects valid rows into a second buffer and updates H in place.
+      For device="cpu" charge the working buffers to RAM without a transfer.
       Omit rows for an unknown stream length.
     * scores solves for whole groups of identity columns at a time.
     * curve and refit gather one order and tile the output rows. Allow full
@@ -147,14 +156,13 @@ def estimate_workspace(
     """
     if stage not in ("moment", "scores", "curve", "refit"):
         raise ValueError("unknown optimizer stage")
+    if device != "cuda" and not (stage == "moment" and device == "cpu"):
+        raise ValueError("device must be 'cuda' or, for moments, 'cpu'")
     if precision not in ("fp64", "fp32"):
         raise ValueError("precision must be 'fp64' or 'fp32'")
     if retention not in ("retain", "stream"):
         raise ValueError("retention must be 'retain' or 'stream'")
-    if not isinstance(policy, MemoryPolicy):
-        raise TypeError("policy must be a MemoryPolicy")
-    for name, value in policy._asdict().items():
-        _check_integer(name, value, 0)
+    _check_policy(policy)
     for name, value in (
         ("inputs", inputs), ("outputs", outputs), ("group_width", group_width),
         ("chunk_rows", chunk_rows), ("rhs_width", rhs_width),
@@ -197,6 +205,11 @@ def estimate_workspace(
         gpu["moment"] = square
         host_unit = {"activations": column, "mask": 1}
         gpu_unit = {**host_unit, "valid_rows": column, "row_indices": 8}
+        if device == "cpu":
+            assumptions += ("CPU buffers only, no separate staging copy.",)
+            host["moment"] = square
+            host_unit, gpu_unit = gpu_unit, {}
+            resident, gpu = {}, {}
     elif stage == "scores":
         assumptions = ("One full factor with whole groups of identity columns per tile.",)
         multiple = group_width
