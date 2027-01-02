@@ -1,0 +1,105 @@
+{
+  "reviewed_on": "2027-01-02",
+  "valid_until": null,
+  "decision": "hold",
+  "platform": "manylinux_2_27_x86_64.manylinux_2_28_x86_64",
+  "abi": "cp312",
+  "holds": [
+    "No authenticated image, installer, wheel or complete native build inventory.",
+    "Installed RECORD discrepancies and the bundled installer patch need distributor evidence.",
+    "No independently verified scanner, verifier or signed advisory snapshots.",
+    "Native advisories and OpenBLAS patch applicability remain open."
+  ],
+  "advisories": {},
+  "artifact_count": 11,
+  "checked_count": 0,
+  "finding_count": 9,
+  "issue_count": 9,
+  "artifacts": {
+    "python": {
+      "filename": "python3.12",
+      "version": "3.12.16",
+      "abi": "cp312",
+      "license": "PSF-2.0 and bundled notices",
+      "sha256": "ffa91f4fb142089dcfe1b2b874ce8641ef1a6f55c2505b8a81ca687ed7b8e796",
+      "requires": ["glibc", "ensurepip"]
+    },
+    "installer": {
+      "filename": "pip-26.3-py3-none-any.whl",
+      "version": "26.3",
+      "license": "MIT and vendored notices",
+      "revision": "191854fba83d1c69534f974564af85632372d995",
+      "published_sha256": "f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13",
+      "requires": ["python"],
+      "findings": [{"id": "LOCAL-PIP-RECORD", "disposition": "open"}]
+    },
+    "ensurepip": {
+      "filename": "pip-26.3-py3-none-any.whl",
+      "version": "26.3",
+      "license": "MIT and vendored notices",
+      "sha256": "1135545b8402276b7da621262ed820e7ae7421b44995203425f57052f0832585",
+      "findings": [{"id": "LOCAL-ENSUREPIP-TLS", "disposition": "open"}]
+    },
+    "numpy": {
+      "filename": "numpy-2.3.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+      "version": "2.3.5",
+      "license": "BSD-3-Clause and bundled notices",
+      "revision": "c3d60fc8393f3ca3306b8ce8b6453d43737e3d90",
+      "published_sha256": "0d8163f43acde9a73c2a33605353a4f1bc4798745a8b1d73183b28e5b435ae28",
+      "requires": ["python", "openblas", "glibc", "libgcc", "libstdc++"],
+      "findings": [{"id": "LOCAL-NUMPY-RECORD", "disposition": "open"}]
+    },
+    "openblas": {
+      "filename": "libscipy_openblas64_-fdde5778.so",
+      "version": "0.3.30",
+      "license": "BSD-3-Clause and LAPACK BSD-3-Clause-Open-MPI",
+      "sha256": "ee2039cf13a45e1e89f04d0cea9585657d93ffaa425594e1935161013fdf4e12",
+      "requires": ["glibc", "libgfortran"],
+      "findings": [{"id": "OPENBLAS-0.3.30-GEMM", "disposition": "open"}]
+    },
+    "libgfortran": {
+      "filename": "libgfortran-040039e1-0352e75f.so.5.0.0",
+      "license": "GPL-3.0-or-later WITH GCC-exception-3.1",
+      "sha256": "c6090048eccc763522c12ef016f81da6b627cb3a044f55cf0479a839c41c0980",
+      "requires": ["libquadmath", "zlib", "libgcc", "glibc"]
+    },
+    "libquadmath": {
+      "filename": "libquadmath-96973f99-934c22de.so.0.0.0",
+      "license": "LGPL-2.1-or-later",
+      "sha256": "6ed5137f412781ad7863439fb543613f620b43c32b63292a0029246162f5bbc6",
+      "requires": ["glibc"]
+    },
+    "glibc": {
+      "filename": "libc.so.6",
+      "version": "2.41-12+deb13u6",
+      "license": "LGPL-2.1-or-later and bundled notices",
+      "sha256": "c66a84daaeb6dc9e981282f22685037ba36914860f749c45dff6ab4273f4ffde",
+      "findings": [
+        {"id": "CVE-2026-148716", "aliases": ["GLIBC-SA-2026-0037"], "disposition": "open"},
+        {"id": "CVE-2026-146838", "disposition": "open"},
+        {"id": "CVE-2026-146837", "disposition": "open"},
+        {"id": "CVE-2026-145112", "disposition": "open"}
+      ]
+    },
+    "libgcc": {
+      "filename": "libgcc_s.so.1",
+      "license": "GPL-3.0-or-later WITH GCC-exception-3.1 and bundled notices",
+      "sha256": "30c61ab012a4241bed033725a09b61f5fdd3bb7df95ee852d0b096520524c7af",
+      "requires": ["glibc"]
+    },
+    "libstdc++": {
+      "filename": "libstdc++.so.6.0.33",
+      "license": "GPL-3.0-or-later WITH GCC-exception-3.1 and bundled notices",
+      "sha256": "972bb2a18b71140dab0240f8a1f68ab3fb1d56bcd4c4f824a91b70888faf5a00",
+      "requires": ["glibc", "libgcc"]
+    },
+    "zlib": {
+      "filename": "libz.so.1.3.1",
+      "version": "1.3.1",
+      "license": "Zlib and bundled notices",
+      "sha256": "6c13931760210e8b391b63a337dfe4071346c4ad6e3827694edb7b6989bb16dd",
+      "requires": ["glibc"],
+      "findings": [{"id": "CVE-2026-85091", "disposition": "open"}]
+    }
+  }
+}
