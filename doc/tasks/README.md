@@ -101,6 +101,7 @@ Read the [PyTorch plan, memory limits and tests](gpu/README.md) alongside each a
 - [x] **GPU-10** [Audit an optional FP32 execution policy](gpu/10-precision.md) — Recheck uncertain rankings and exported coefficients against FP64.
   - [Desktop results](../results/gpu-10/README.md) at `90f1aae` — `test_torch_precision.py` passed 17 tests and full PyTorch discovery passed 115 on each of CPU and CUDA (RTX 4070 Ti) with no reported skips. Both used PyTorch `2.16.0+cu132`. All 332 standard-library tests passed without skips, including 3 in `test_precision_scope.py`, 11 in `test_numerical_selection.py` and 28 in `test_gpu_memory.py`.
 - [ ] **GPU-11** [Verify the optimizer on a real CUDA device](gpu/11-cuda-parity.md) — Verify actual device use and quantify drift on matched inputs.
+  - [Desktop validation](../results/gpu-11/README.md) pending. All 347 standard-library tests passed without skips. The worker lacks PyTorch and CUDA, so the six checks in `test_cuda_optimizer.py` and the full optional suites still need desktop results.
 - [ ] **GPU-12** [Measure CPU versus CUDA on desktop-sized layers](gpu/12-benchmark.md) — Report crossover, memory peaks and whether GPU acceleration helps.
 
 ## Milestones
